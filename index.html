@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#171816">
+  <meta name="description" content="Camera Lucida — an offline digital tracing mirror overlaying photos and Sobel edge outlines onto your live rear camera or paper backdrop. Zero uploads.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Camera Lucida">
+  <meta property="og:description" content="Overlay photos or built-in geometric studies with live Sobel edge lines over your paper camera view. 100% offline, zero uploads.">
+  <meta property="og:url" content="https://peterkuo.github.io/camera-lucida/">
+  <title>Camera Lucida</title>
+  <!-- web:head -->
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/app-192.png">
+  <link rel="apple-touch-icon" href="./icons/app-180.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./version.js"></script>
+  <script defer src="./locales.js"></script>
+  <script defer src="./sobel.js"></script>
+  <script defer src="./presets.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./site.js"></script>
+  <script defer src="./download.js"></script>
+  <script defer src="./versions.js"></script>
+  <!-- /web:head -->
+</head>
+<body data-paper="warm">
+  <main class="workspace">
+    <div id="viewport" class="viewport" aria-label="Tracing canvas">
+      <video id="cameraFeed" playsinline muted autoplay hidden></video>
+      <canvas id="stage"></canvas>
+      <div id="dropOverlay" class="drop-overlay" hidden>
+        <span data-text="dropHint">Drop image to load locally</span>
+      </div>
+    </div>
+
+    <header class="topbar">
+      <div class="title-group">
+        <strong id="appTitle" data-text="appTitle">Camera Lucida</strong>
+        <small class="version-line" dir="ltr"><span id="version">v001 · Beta</span> <span class="byline">by TaiOne</span></small>
+      </div>
+      <div class="topbar-actions">
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" class="icon-btn" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <div id="statusBadge" class="status-pill" aria-live="polite"></div>
+
+    <div id="dock" class="dock">
+      <section id="imageSheet" class="sheet" aria-label="Reference image" hidden>
+        <div class="sheet-head">
+          <span class="sheet-title" data-text="presetsTitle">Practice studies</span>
+          <button id="pickImageBtn" type="button" class="primary-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v11m0-11-4 4m4-4 4 4"/></svg>
+            <span data-text="pickImage">Choose local photo</span>
+          </button>
+        </div>
+        <input id="fileInput" type="file" accept="image/*" hidden>
+        <div id="presetGrid" class="preset-grid"></div>
+      </section>
+
+      <section id="adjustSheet" class="sheet" aria-label="Adjustments" hidden>
+        <div class="slider-row">
+          <label for="scaleRange" data-text="scale">Scale</label>
+          <input id="scaleRange" type="range" min="25" max="300" step="1" value="100">
+          <output id="scaleValue" dir="ltr">100%</output>
+        </div>
+        <div class="slider-row">
+          <label for="rotateRange" data-text="rotate">Rotate</label>
+          <input id="rotateRange" type="range" min="-180" max="180" step="1" value="0">
+          <output id="rotateValue" dir="ltr">0°</output>
+        </div>
+        <div class="slider-row">
+          <label for="thresholdRange" data-text="edgeThreshold">Edge threshold</label>
+          <input id="thresholdRange" type="range" min="10" max="180" step="2" value="48">
+          <output id="thresholdValue" dir="ltr">48</output>
+        </div>
+        <div class="seg-row">
+          <span class="seg-label" data-text="inkMode">Line style</span>
+          <div class="seg-group" role="group">
+            <button type="button" data-ink="dark" data-text="inkDark">Dark ink</button>
+            <button type="button" data-ink="light" data-text="inkLight">Light chalk</button>
+            <button type="button" data-ink="paper" data-text="inkPaper">White sheet</button>
+          </div>
+        </div>
+        <div class="action-row">
+          <button id="flipBtn" type="button" class="sub-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l-4 5 4 5V7zm8 0 4 5-4 5V7z"/></svg>
+            <span data-text="flipH">Mirror horizontally</span>
+          </button>
+          <button id="resetViewBtn" type="button" class="sub-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5"/></svg>
+            <span data-text="resetView">Reset position</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="opacity-strip">
+        <label for="opacityRange" data-text="opacity">Opacity</label>
+        <input id="opacityRange" type="range" min="5" max="100" step="1" value="60">
+        <output id="opacityValue" dir="ltr">60%</output>
+      </div>
+
+      <nav class="toolbar" aria-label="Main controls">
+        <button id="cameraBtn" type="button" class="tool-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2.6l1.3-2h6.2l1.3 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+          <span data-text="camera">Camera</span>
+        </button>
+        <button id="imageBtn" type="button" class="tool-btn" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>
+          <span data-text="image">Image</span>
+        </button>
+        <button id="edgeBtn" type="button" class="tool-btn" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 16H3L12 3z"/><path d="M12 3v16M7.5 19 12 11l4.5 8"/></svg>
+          <span data-text="edge">Edges</span>
+        </button>
+        <button id="adjustBtn" type="button" class="tool-btn" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 12h4m4 0h8M4 17h12m4 0h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+          <span data-text="adjust">Adjust</span>
+        </button>
+        <button id="lockBtn" type="button" class="tool-btn" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <span data-text="lock">Lock</span>
+        </button>
+      </nav>
+    </div>
+
+    <button id="unlockBtn" type="button" class="unlock-pill" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></svg>
+      <span data-text="unlock">Locked · tap to unlock</span>
+    </button>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden>
+      <span data-text="errorBanner">Something went wrong. You can reset preferences to recover.</span>
+      <button id="errorResetBtn" type="button" data-text="errorReset">Reset &amp; recover</button>
+    </div>
+  </main>
+
+  <dialog id="helpDialog" aria-labelledby="guide">
+    <form method="dialog" class="dialog-head">
+      <h2 id="guide" data-text="help">Help</h2>
+      <button id="close" aria-label="Close">×</button>
+    </form>
+
+    <div class="share-top">
+      <button id="shareBtn" type="button" class="share-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12-4 4m4-4 4 4M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>
+        <span data-text="shareApp">Share this tool</span>
+      </button>
+      <div id="shareFallback" class="share-fallback" hidden>
+        <small data-text="shareFallback">Copy the address below manually:</small>
+        <code id="shareUrl" dir="ltr"></code>
+      </div>
+    </div>
+
+    <section class="guide-block">
+      <h3 data-text="guideSetupTitle">Mount &amp; frame</h3>
+      <p data-rich="guideSetup"></p>
+      <h3 data-text="guideImageTitle">Reference image</h3>
+      <p data-rich="guideImage"></p>
+      <h3 data-text="guideEdgeTitle">Sobel edge lines</h3>
+      <p data-rich="guideEdge"></p>
+      <h3 data-text="guideLockTitle">Lock before sketching</h3>
+      <p data-rich="guideLock"></p>
+      <p class="privacy-note" data-rich="guidePrivacy"></p>
+    </section>
+
+    <section class="prefs-block">
+      <h3 data-text="prefsTitle">Preferences</h3>
+      <label class="toggle-row">
+        <span data-text="keepAwake">Keep screen awake while open</span>
+        <input id="keepAwakeToggle" type="checkbox" checked>
+      </label>
+      <label class="toggle-row">
+        <span data-text="guideGrid">Show center crosshair</span>
+        <input id="guideGridToggle" type="checkbox" checked>
+      </label>
+      <div class="seg-row pref-paper">
+        <span class="seg-label" data-text="paperTone">Preview paper tone</span>
+        <div class="seg-group" role="group">
+          <button type="button" data-paper-btn="light" data-text="paperLight">White</button>
+          <button type="button" data-paper-btn="warm" data-text="paperWarm">Warm</button>
+          <button type="button" data-paper-btn="dark" data-text="paperDark">Charcoal</button>
+        </div>
+      </div>
+      <div class="pref-actions">
+        <button id="switchCamBtn" type="button" class="sub-btn" data-text="switchCam">Switch camera</button>
+        <button id="resetAllBtn" type="button" class="sub-btn" data-text="resetAll">Reset all settings</button>
+      </div>
+    </section>
+
+    <!-- web:install -->
+    <section class="install-block">
+      <button id="update" type="button" data-text="checkUpdate" hidden>Check for updates and install</button>
+      <p data-text="browserUpdates"></p>
+      <span id="updateStatus" role="status"></span>
+      <a id="offline" href="./offline.html" download="camera-lucida.html">
+        <span data-text="download">Download offline HTML</span> <small dir="ltr">Ctrl+S · ⌘S</small>
+      </a>
+      <p data-text="downloadHelp"></p>
+      <details id="versions">
+        <summary data-text="pastTitle">Version history</summary>
+        <div class="current-version"><span data-text="pastCurrent">Current version</span> <bdi id="activeVersion" dir="ltr"></bdi></div>
+        <p data-text="pastHint"></p>
+        <p id="versionNotice" role="status" hidden></p>
+        <ul id="pastVersions"></ul>
+        <button id="allVersions" type="button" data-text="pastAll" hidden>Show all versions</button>
+      </details>
+      <h3>iPhone / iPad</h3>
+      <p data-text="installApple"></p>
+      <h3>Android</h3>
+      <p data-text="installAndroid"></p>
+    </section>
+    <!-- /web:install -->
+
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=camera-lucida&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <a id="otherApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="otherApps">Explore more apps by TaiOne ↗</a>
+        <a href="./LICENSE" dir="ltr">© 2026 TaiOne · MIT License</a>
+      </div>
+    </footer>
+  </dialog>
+</body>
+</html>
