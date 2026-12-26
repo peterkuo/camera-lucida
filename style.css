@@ -222,6 +222,7 @@ summary:focus-visible {
 .tool-btn:active,
 .sub-btn:active,
 .primary-pill:active,
+.peek-pill:active,
 .unlock-pill:active,
 .share-btn:active {
   transform: scale(0.97);
@@ -325,6 +326,7 @@ summary:focus-visible {
 .primary-pill svg,
 .sub-btn svg,
 .tool-btn svg,
+.peek-pill svg,
 .unlock-pill svg,
 .share-btn svg {
   width: 20px;
@@ -411,7 +413,7 @@ summary:focus-visible {
 input[type="range"] {
   width: 100%;
   min-width: 0;
-  min-height: 36px;
+  min-height: 44px;
   margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
@@ -519,11 +521,18 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.tool-btn.is-primary-cue {
+  border: 1px solid rgba(200, 155, 82, 0.55);
+  background: rgba(200, 155, 82, 0.12);
+  color: #f3dfb8;
+}
+
 .tool-btn.is-active,
 .tool-btn[aria-pressed="true"],
 .tool-btn[aria-expanded="true"] {
   background: rgba(200, 155, 82, 0.22);
   color: var(--ink);
+  border: 0;
 }
 
 #lockBtn.is-active {
@@ -531,50 +540,90 @@ input[type="range"] {
   color: var(--accent-ink);
 }
 
-/* Corner unlock pill when canvas is locked */
-.unlock-pill {
+/* Corner lock bar (Hold to peek + Unlock) when canvas is locked */
+.lock-bar {
   position: absolute;
-  right: max(14px, env(safe-area-inset-right, 0px));
+  inset-inline-end: max(14px, env(safe-area-inset-right, 0px));
   bottom: max(16px, env(safe-area-inset-bottom, 0px));
   z-index: 28;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: calc(100vw - 28px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.lock-bar[hidden] {
+  display: none;
+}
+
+.peek-pill,
+.unlock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 48px;
-  padding: 10px 16px;
+  padding: 10px 14px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-ink);
   font-weight: 650;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
+.peek-pill {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  backdrop-filter: blur(10px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.peek-pill[aria-pressed="true"] {
+  background: rgba(242, 239, 232, 0.24);
+  border-color: var(--accent);
+}
+
+.unlock-pill {
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 10px 16px;
+}
+
+.peek-pill[hidden],
 .unlock-pill[hidden] {
   display: none;
 }
 
-/* Toast (never shifts layout) */
+/* Top-layer toast (R098: never shifts layout, never hidden behind sheets or modal dialog) */
 .toast {
-  position: absolute;
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 56px);
   left: 50%;
-  bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 128px);
+  right: auto;
+  bottom: auto;
+  margin: 0;
   transform: translateX(-50%);
-  z-index: 35;
+  z-index: 60;
   max-width: min(90vw, 24rem);
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(20, 21, 18, 0.92);
-  border: 1px solid var(--line);
+  background: rgba(20, 21, 18, 0.94);
+  border: 1px solid rgba(200, 155, 82, 0.35);
   color: var(--ink);
   font-size: 0.85rem;
   text-align: center;
   pointer-events: none;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
 }
 
 .toast[hidden] {
   display: none;
+}
+
+.toast:popover-open {
+  display: block;
 }
 
 .error-banner {
@@ -761,6 +810,13 @@ dialog .sub-btn {
   background: #e7e2d6;
   border-color: #cfc8b8;
   color: #262925;
+}
+
+dialog .sub-btn.is-danger-confirm {
+  background: #8f2d24;
+  border-color: #6e1f18;
+  color: #fff6f4;
+  font-weight: 650;
 }
 
 .install-block {
@@ -953,7 +1009,7 @@ pre {
     max-height: 52dvh;
   }
   .toast {
-    bottom: calc(max(6px, env(safe-area-inset-bottom, 0px)) + 98px);
+    top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 46px);
   }
 }
 

@@ -15,6 +15,8 @@
     opacity: 60,
     scale: 100,
     rotate: 0,
+    offsetX: 0,
+    offsetY: 0,
     flipH: false,
     edgeOn: false,
     threshold: 48,
@@ -53,9 +55,11 @@
       return {
         schemaVersion: SCHEMA_VERSION,
         preset: validPresets.has(parsed.preset) ? parsed.preset : DEFAULT_PREFS.preset,
-        opacity: clamp(parsed.opacity, 5, 100, DEFAULT_PREFS.opacity),
+        opacity: clamp(parsed.opacity, 0, 100, DEFAULT_PREFS.opacity),
         scale: clamp(parsed.scale, 25, 300, DEFAULT_PREFS.scale),
         rotate: clamp(parsed.rotate, -180, 180, DEFAULT_PREFS.rotate),
+        offsetX: clamp(parsed.offsetX, -4000, 4000, 0),
+        offsetY: clamp(parsed.offsetY, -4000, 4000, 0),
         flipH: Boolean(parsed.flipH),
         edgeOn: Boolean(parsed.edgeOn),
         threshold: clamp(parsed.threshold, 10, 180, DEFAULT_PREFS.threshold),
@@ -71,6 +75,8 @@
   }
 
   function savePrefs() {
+    prefs.offsetX = Math.round(offsetX);
+    prefs.offsetY = Math.round(offsetY);
     safeSet(prefsKey, JSON.stringify(prefs));
   }
 
@@ -78,8 +84,11 @@
   if (!choice) choice = matchLanguage(safeGet(langKey));
   let prefs = loadPrefs();
   let locked = false;
-  let offsetX = 0;
-  let offsetY = 0;
+  let peeking = false;
+  let offsetX = prefs.offsetX;
+  let offsetY = prefs.offsetY;
+  let resetConfirmTimer = null;
+  let resetConfirmPending = false;
   let cameraStream = null;
   let cameraActive = false;
   let cameraMessageKey = 'cameraReady';
@@ -118,8 +127,19 @@
     const node = el('toast');
     node.textContent = text;
     node.hidden = false;
+    if (typeof node.showPopover === 'function') {
+      try {
+        if (node.matches(':popover-open')) node.hidePopover();
+        node.showPopover();
+      } catch {}
+    }
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
+      if (typeof node.hidePopover === 'function') {
+        try {
+          if (node.matches(':popover-open')) node.hidePopover();
+        } catch {}
+      }
       node.hidden = true;
     }, 1800);
   }
@@ -173,6 +193,7 @@
     }
 
     el('cameraBtn').querySelector('span').textContent = tr(cameraActive ? 'cameraOff' : 'camera');
+    if (resetConfirmPending) clearResetConfirm();
     updateStatusPill();
     updatePresetLabels();
   }
@@ -364,17 +385,21 @@
 
     if (!cameraActive) drawPaperBackdrop(stageCtx, w, h);
 
+    // Fixed optical stage reference frame so locking/unlocking never shifts or rescales the trace
+    const safeTop = 74;
+    const safeBot = 148;
+    const availW = Math.max(100, w - 32);
+    const availH = Math.max(100, h - safeTop - safeBot);
+    const baseCenterX = w * 0.5;
+    const baseCenterY = safeTop + availH * 0.5;
+
     const drawTarget = prefs.edgeOn && edgeCanvas ? edgeCanvas : sourceCanvas;
-    if (drawTarget) {
-      const safeTop = 74;
-      const safeBot = locked ? 40 : 148;
-      const availW = Math.max(100, w - 32);
-      const availH = Math.max(100, h - safeTop - safeBot);
+    if (drawTarget && !peeking && prefs.opacity > 0) {
       const baseScale = Math.min(availW / drawTarget.width, availH / drawTarget.height);
       const drawW = drawTarget.width * baseScale;
       const drawH = drawTarget.height * baseScale;
-      const centerX = w * 0.5 + offsetX;
-      const centerY = safeTop + availH * 0.5 + offsetY;
+      const centerX = baseCenterX + offsetX;
+      const centerY = baseCenterY + offsetY;
 
       stageCtx.save();
       stageCtx.globalAlpha = prefs.opacity / 100;
@@ -387,8 +412,8 @@
     }
 
     if (prefs.guideGrid) {
-      const cx = w * 0.5;
-      const cy = h * 0.5;
+      const cx = baseCenterX;
+      const cy = baseCenterY;
       stageCtx.save();
       stageCtx.strokeStyle = !cameraActive && prefs.paperTone !== 'dark'
         ? 'rgba(120, 92, 48, 0.35)'
@@ -422,6 +447,7 @@
     cameraActive = false;
     cameraMessageKey = 'cameraReady';
     el('cameraBtn').classList.remove('is-active');
+    el('cameraBtn').classList.add('is-primary-cue');
     el('cameraBtn').setAttribute('aria-pressed', 'false');
     el('cameraBtn').querySelector('span').textContent = tr('camera');
     updateStatusPill();
@@ -451,6 +477,7 @@
       await video.play().catch(() => {});
       cameraActive = true;
       el('cameraBtn').classList.add('is-active');
+      el('cameraBtn').classList.remove('is-primary-cue');
       el('cameraBtn').setAttribute('aria-pressed', 'true');
       el('cameraBtn').querySelector('span').textContent = tr('cameraOff');
       updateStatusPill();
@@ -495,9 +522,11 @@
     el('rotateValue').textContent = prefs.rotate + '°';
     el('thresholdRange').value = String(prefs.threshold);
     el('thresholdValue').textContent = String(prefs.threshold);
+    el('cameraBtn').classList.toggle('is-primary-cue', !cameraActive);
     el('edgeBtn').setAttribute('aria-pressed', String(prefs.edgeOn));
     el('edgeBtn').classList.toggle('is-active', prefs.edgeOn);
     el('flipBtn').setAttribute('aria-pressed', String(prefs.flipH));
+    el('switchCamBtn').setAttribute('aria-pressed', String(prefs.facingMode === 'user'));
     el('keepAwakeToggle').checked = prefs.keepAwake;
     el('guideGridToggle').checked = prefs.guideGrid;
 
@@ -516,14 +545,22 @@
 
   function closeSheets() {
     el('imageSheet').hidden = true;
+    el('edgeSheet').hidden = true;
     el('adjustSheet').hidden = true;
     el('imageBtn').setAttribute('aria-expanded', 'false');
+    el('edgeBtn').setAttribute('aria-expanded', 'false');
     el('adjustBtn').setAttribute('aria-expanded', 'false');
   }
 
   function setLocked(state) {
     locked = state;
+    if (!locked) {
+      peeking = false;
+      el('peekBtn').setAttribute('aria-pressed', 'false');
+    }
     el('dock').hidden = locked;
+    el('lockBar').hidden = !locked;
+    el('peekBtn').hidden = !locked;
     el('unlockBtn').hidden = !locked;
     el('lockBtn').classList.toggle('is-active', locked);
     el('lockBtn').setAttribute('aria-pressed', String(locked));
@@ -544,15 +581,35 @@
     scheduleRender();
   }
 
+  function clearResetConfirm() {
+    resetConfirmPending = false;
+    if (resetConfirmTimer) {
+      clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = null;
+    }
+    const btn = el('resetAllBtn');
+    if (btn) {
+      btn.classList.remove('is-danger-confirm');
+      btn.textContent = tr('resetAll');
+    }
+  }
+
   function resetAll() {
+    clearResetConfirm();
     prefs = { ...DEFAULT_PREFS };
     offsetX = 0;
     offsetY = 0;
     locked = false;
+    peeking = false;
     customPhotoLoaded = false;
     safeRemove(prefsKey);
     el('dock').hidden = false;
+    el('lockBar').hidden = true;
+    el('peekBtn').hidden = true;
+    el('peekBtn').setAttribute('aria-pressed', 'false');
     el('unlockBtn').hidden = true;
+    el('lockBtn').classList.remove('is-active');
+    el('lockBtn').setAttribute('aria-pressed', 'false');
     viewport.classList.remove('is-locked');
     el('errorBanner').hidden = true;
     closeSheets();
@@ -682,16 +739,63 @@
   };
 
   el('edgeBtn').onclick = () => {
-    prefs.edgeOn = !prefs.edgeOn;
-    if (prefs.edgeOn && !edgeMapCache) rebuildEdgeMap();
-    savePrefs();
-    syncControls();
-    showToast(tr(prefs.edgeOn ? 'edgeOn' : 'edgeOff'));
-    scheduleRender();
+    if (!prefs.edgeOn) {
+      prefs.edgeOn = true;
+      if (!edgeMapCache) rebuildEdgeMap();
+      closeSheets();
+      el('edgeSheet').hidden = false;
+      el('edgeBtn').setAttribute('aria-expanded', 'true');
+      savePrefs();
+      syncControls();
+      showToast(tr('edgeOn'));
+      scheduleRender();
+    } else if (el('edgeSheet').hidden) {
+      closeSheets();
+      el('edgeSheet').hidden = false;
+      el('edgeBtn').setAttribute('aria-expanded', 'true');
+    } else {
+      prefs.edgeOn = false;
+      closeSheets();
+      savePrefs();
+      syncControls();
+      showToast(tr('edgeOff'));
+      scheduleRender();
+    }
   };
 
   el('lockBtn').onclick = () => setLocked(!locked);
   el('unlockBtn').onclick = () => setLocked(false);
+
+  // Hold-to-peek original paper while locked (without unlocking or shifting)
+  function startPeek(e) {
+    if (!locked) return;
+    if (e && e.type === 'pointerdown' && e.button > 0) return;
+    peeking = true;
+    el('peekBtn').setAttribute('aria-pressed', 'true');
+    scheduleRender();
+  }
+
+  function endPeek() {
+    if (!peeking) return;
+    peeking = false;
+    el('peekBtn').setAttribute('aria-pressed', 'false');
+    scheduleRender();
+  }
+
+  el('peekBtn').addEventListener('pointerdown', startPeek);
+  el('peekBtn').addEventListener('pointerup', endPeek);
+  el('peekBtn').addEventListener('pointercancel', endPeek);
+  el('peekBtn').addEventListener('pointerleave', endPeek);
+  el('peekBtn').addEventListener('blur', endPeek);
+  el('peekBtn').addEventListener('keydown', e => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      startPeek();
+    }
+  });
+  el('peekBtn').addEventListener('keyup', e => {
+    if (e.key === ' ' || e.key === 'Enter') endPeek();
+  });
 
   el('pickImageBtn').onclick = () => el('fileInput').click();
   el('fileInput').onchange = e => {
@@ -781,12 +885,22 @@
     savePrefs();
     el('switchCamBtn').setAttribute('aria-pressed', String(prefs.facingMode === 'user'));
     if (cameraActive) startCamera();
-    else showToast(tr('switchCam') + ' · ' + (prefs.facingMode === 'user' ? 'Front' : 'Rear'));
+    else showToast(tr('switchCam') + ' · ' + tr(prefs.facingMode === 'user' ? 'camFront' : 'camRear'));
   };
   el('resetAllBtn').onclick = () => {
+    if (!resetConfirmPending) {
+      resetConfirmPending = true;
+      const btn = el('resetAllBtn');
+      btn.classList.add('is-danger-confirm');
+      btn.textContent = tr('resetAllConfirm');
+      if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = setTimeout(clearResetConfirm, 4000);
+      return;
+    }
     resetAll();
     dialog.close();
   };
+  dialog.addEventListener('close', clearResetConfirm);
   el('errorResetBtn').onclick = resetAll;
 
   // R053 share action inside Help dialog header
@@ -814,7 +928,11 @@
   // Keyboard shortcuts
   document.addEventListener('keydown', e => {
     if (dialog.open) return;
-    if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    const tag = e.target && e.target.tagName;
+    const isRange = tag === 'INPUT' && e.target.type === 'range';
+    const isTextLike = tag === 'TEXTAREA' || tag === 'SELECT' ||
+      (tag === 'INPUT' && !['range', 'checkbox', 'button'].includes(e.target.type));
+    if (isTextLike) return;
     if (e.key === '?' || (e.shiftKey && e.key === '/')) {
       e.preventDefault();
       dialog.showModal();
@@ -833,17 +951,23 @@
       el('edgeBtn').click();
     } else if (e.key.toLowerCase() === 'r') {
       resetView();
+    } else if (isRange) {
+      return;
     } else if (e.key === 'ArrowLeft') {
       offsetX -= e.shiftKey ? 20 : 6;
+      savePrefs();
       scheduleRender();
     } else if (e.key === 'ArrowRight') {
       offsetX += e.shiftKey ? 20 : 6;
+      savePrefs();
       scheduleRender();
     } else if (e.key === 'ArrowUp') {
       offsetY -= e.shiftKey ? 20 : 6;
+      savePrefs();
       scheduleRender();
     } else if (e.key === 'ArrowDown') {
       offsetY += e.shiftKey ? 20 : 6;
+      savePrefs();
       scheduleRender();
     } else if (e.key === '+' || e.key === '=') {
       prefs.scale = Math.min(300, prefs.scale + 5);
