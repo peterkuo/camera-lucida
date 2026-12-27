@@ -57,5 +57,9 @@ node ../webapp-kit/tools/stability-smoke.mjs camera-lucida
 - 實機待測：iOS Safari / Android Chrome 後置鏡頭實物架杯對焦與描圖舒適度、鎖定態「按住看原紙」實機握筆手感、主畫面獨立安裝與手動更新、雙指同時縮放旋轉實機手感、Wake Lock 實機長時間描圖表現。
 
 ## 已知限制與下一步
-- 目前為 `v002 · Beta` 試作版，HTTP 區網與 `file://` 無法開啟後置鏡頭，僅能使用紙張預覽模式。
+- 目前為 `v003 · Beta` 試作版，HTTP 區網與 `file://` 無法開啟後置鏡頭，僅能使用紙張預覽模式。
 - 未來轉正式版前須先通過 5 角色黑盒假人驗貨（Persona QA），再移除 `Beta` 標記升版。
+
+## Wave 3 回補（v003）
+- 2026-12-27：補齊全域 `[hidden] { display: none !important; }`（R105/R143），升版至 `v003`、重建 `offline.html` 並封存 `history/v002.html`。
+- 驗收：`tools/verify.mjs` 16/16 PASS、`stability-lint` 0 error、`stability-smoke` 8/8 PASS（R182 修正後複驗通過）。

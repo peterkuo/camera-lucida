@@ -1,0 +1,4689 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; base-uri 'none'; form-action 'none'">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#171816">
+  <meta name="description" content="Camera Lucida — an offline digital tracing mirror overlaying photos and Sobel edge outlines onto your live rear camera or paper backdrop. Zero uploads.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Camera Lucida">
+  <meta property="og:description" content="Overlay photos or built-in geometric studies with live Sobel edge lines over your paper camera view. 100% offline, zero uploads.">
+  <meta property="og:url" content="https://peterkuo.github.io/camera-lucida/">
+  <title>Camera Lucida</title>
+  <meta name="robots" content="noindex">
+  <style>
+:root {
+  --bg: #171816;
+  --surface: rgba(27, 28, 25, 0.88);
+  --surface-solid: #1e201d;
+  --surface-elevated: rgba(38, 40, 36, 0.94);
+  --ink: #f2efe8;
+  --ink-soft: #bdb9ae;
+  --accent: #c89b52;
+  --accent-ink: #171816;
+  --line: rgba(242, 239, 232, 0.16);
+  --radius: 14px;
+  --tap-min: 44px;
+  --top-gap: 12px;
+  font: 100%/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+@supports (height: 1svh) {
+  :root {
+    --top-gap: clamp(10px, 2.2svh, 24px);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+button, select, input, a {
+  font: inherit;
+  color: inherit;
+}
+
+button, select, #offline {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Full-bleed viewport stage */
+.workspace {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.viewport.is-locked {
+  cursor: default;
+}
+
+#cameraFeed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+#cameraFeed[hidden] {
+  display: none;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 16px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 18px;
+  background: rgba(23, 24, 22, 0.78);
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.drop-overlay[hidden] {
+  display: none;
+}
+
+/* Top bar with safe-area padding & subtle glass backing */
+.topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + var(--top-gap))
+           max(12px, env(safe-area-inset-right, 0px))
+           10px
+           max(12px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(to bottom, rgba(20, 21, 18, 0.90), rgba(20, 21, 18, 0.62) 74%, rgba(20, 21, 18, 0));
+  pointer-events: none;
+}
+
+.title-group,
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.title-group {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.title-group strong {
+  font-size: 0.98rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 44vw;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.version-line {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  color: #dcd8ce;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.byline {
+  color: var(--ink-soft);
+}
+
+#language {
+  min-width: max(7.4rem, 112px);
+  max-width: 42vw;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+}
+
+#language option {
+  background: var(--surface-solid);
+  color: var(--ink);
+}
+
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+}
+
+.icon-btn:active,
+.tool-btn:active,
+.sub-btn:active,
+.primary-pill:active,
+.peek-pill:active,
+.unlock-pill:active,
+.share-btn:active {
+  transform: scale(0.97);
+}
+
+/* Status pill */
+.status-pill {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 60px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(23, 24, 22, 0.80);
+  border: 1px solid var(--line);
+  color: #e6e2d8;
+  font-size: 0.76rem;
+  max-width: calc(100vw - 28px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+@media (min-width: 780px) {
+  .status-pill {
+    top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 10px);
+    z-index: 22;
+  }
+}
+
+.status-pill:empty {
+  display: none;
+}
+
+/* Bottom single-hand dock */
+.dock {
+  position: absolute;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 25;
+  width: min(calc(100vw - 16px), 34rem);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock[hidden] {
+  display: none;
+}
+
+/* Floating sheets (Image picker / Adjust panel) */
+.sheet {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  max-height: 44dvh;
+  overflow-y: auto;
+}
+
+.sheet[hidden] {
+  display: none;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sheet-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.primary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 999px;
+}
+
+.primary-pill svg,
+.sub-btn svg,
+.tool-btn svg,
+.peek-pill svg,
+.unlock-pill svg,
+.share-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: 0 0 auto;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  min-height: 44px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+  text-align: center;
+  font-size: 0.76rem;
+  line-height: 1.25;
+}
+
+.preset-card.is-active {
+  border-color: var(--accent);
+  background: rgba(200, 155, 82, 0.16);
+}
+
+.preset-thumb {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  display: block;
+  object-fit: cover;
+  background: #f5f1e8;
+}
+
+/* Sliders */
+.opacity-strip {
+  display: grid;
+  grid-template-columns: auto 1fr 3.3rem;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  font-size: 0.84rem;
+}
+
+.slider-row {
+  display: grid;
+  grid-template-columns: minmax(4.6rem, auto) 1fr 3.4rem;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+
+.opacity-strip output,
+.slider-row output {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.opacity-strip label,
+.slider-row label {
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.seg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.seg-label {
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}
+
+.seg-group {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+
+.seg-group button {
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.seg-group button.is-active,
+.seg-group button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+.action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  text-align: center;
+}
+
+.sub-btn[aria-pressed="true"] {
+  background: rgba(200, 155, 82, 0.22);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+/* Primary 5-button toolbar */
+.toolbar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.tool-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.tool-btn span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-btn.is-primary-cue {
+  border: 1px solid rgba(200, 155, 82, 0.55);
+  background: rgba(200, 155, 82, 0.12);
+  color: #f3dfb8;
+}
+
+.tool-btn.is-active,
+.tool-btn[aria-pressed="true"],
+.tool-btn[aria-expanded="true"] {
+  background: rgba(200, 155, 82, 0.22);
+  color: var(--ink);
+  border: 0;
+}
+
+#lockBtn.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Corner lock bar (Hold to peek + Unlock) when canvas is locked */
+.lock-bar {
+  position: absolute;
+  inset-inline-end: max(14px, env(safe-area-inset-right, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 28px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.lock-bar[hidden] {
+  display: none;
+}
+
+.peek-pill,
+.unlock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-weight: 650;
+  font-size: 0.86rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.peek-pill {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  backdrop-filter: blur(10px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.peek-pill[aria-pressed="true"] {
+  background: rgba(242, 239, 232, 0.24);
+  border-color: var(--accent);
+}
+
+.unlock-pill {
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 10px 16px;
+}
+
+.peek-pill[hidden],
+.unlock-pill[hidden] {
+  display: none;
+}
+
+/* Top-layer toast (R098: never shifts layout, never hidden behind sheets or modal dialog) */
+.toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 56px);
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(90vw, 24rem);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(20, 21, 18, 0.94);
+  border: 1px solid rgba(200, 155, 82, 0.35);
+  color: var(--ink);
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+.toast:popover-open {
+  display: block;
+}
+
+.error-banner {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 60px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: min(92vw, 30rem);
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #3d2220;
+  border: 1px solid #c97268;
+  color: #fff6f4;
+  font-size: 0.86rem;
+}
+
+.error-banner[hidden] {
+  display: none;
+}
+
+.error-banner button {
+  background: #f2efe8;
+  color: #171816;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+
+/* Help dialog */
+dialog {
+  color: #262925;
+  background: #f7f4ec;
+  width: min(92vw, 30rem);
+  max-height: 86dvh;
+  overflow: auto;
+  border: 0;
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.52);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+dialog::backdrop {
+  background: rgba(12, 13, 11, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+#close {
+  background: #e5e0d4;
+  color: #262925;
+  font-size: 1.4rem;
+  width: 44px;
+  height: 44px;
+}
+
+.share-top {
+  margin-bottom: 14px;
+}
+
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 16px;
+  background: #2f3b33;
+  color: #f7f4ec;
+  font-weight: 600;
+  border-radius: 12px;
+}
+
+.share-fallback {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ebe6da;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.share-fallback[hidden] {
+  display: none;
+}
+
+.share-fallback code {
+  word-break: break-all;
+  font-size: 0.85rem;
+}
+
+.guide-block h3,
+.prefs-block h3,
+.install-block h3 {
+  margin: 14px 0 4px;
+  font-size: 0.98rem;
+}
+
+.guide-block p,
+.install-block p {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: #363934;
+}
+
+.privacy-note {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ebe6da;
+  border-inline-start: 3px solid #8b6a35;
+}
+
+.prefs-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #d9d3c5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  accent-color: #2f3b33;
+  cursor: pointer;
+}
+
+.pref-paper .seg-group {
+  background: #e7e2d6;
+}
+
+.pref-paper .seg-label {
+  color: #3d403b;
+}
+
+.pref-paper .seg-group button {
+  color: #363934;
+}
+
+.pref-paper .seg-group button.is-active {
+  background: #2f3b33;
+  color: #f7f4ec;
+}
+
+.pref-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+dialog .sub-btn {
+  background: #e7e2d6;
+  border-color: #cfc8b8;
+  color: #262925;
+}
+
+dialog .sub-btn.is-danger-confirm {
+  background: #8f2d24;
+  border-color: #6e1f18;
+  color: #fff6f4;
+  font-weight: 650;
+}
+
+.install-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #d9d3c5;
+}
+
+#update[hidden] {
+  display: none;
+}
+
+#update {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #e5e0d4;
+  color: #262925;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#update:disabled {
+  opacity: 0.6;
+}
+
+#updateStatus:not(:empty) {
+  display: block;
+  margin-block: 6px;
+  font-size: 0.9rem;
+}
+
+#offline {
+  display: block;
+  margin-top: 10px;
+  padding: 10px 12px;
+  text-align: center;
+  text-decoration: none;
+  background: #e5e0d4;
+  color: #262925;
+  border-radius: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#versions {
+  margin-block: 12px;
+  border-block: 1px solid #d9d3c5;
+  overflow-wrap: anywhere;
+}
+
+#versions summary {
+  display: list-item;
+  margin: 0;
+  padding-block: 10px;
+  min-height: 44px;
+  font-weight: 600;
+  color: #2f3b33;
+  cursor: pointer;
+}
+
+#versions[open] {
+  padding-bottom: 10px;
+}
+
+#versions p {
+  margin: 6px 0 10px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.current-version {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#pastVersions {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+#pastVersions li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid #d9d3c5;
+  flex-wrap: wrap;
+}
+
+#pastVersions div {
+  flex: 1 0 6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#pastVersions time {
+  display: block;
+  font-weight: 400;
+  font-size: 0.84rem;
+}
+
+#pastVersions a,
+#allVersions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e5e0d4;
+  color: #262925;
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 10px;
+  min-width: 48px;
+  min-height: 44px;
+}
+
+#pastVersions span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 2 0 max-content;
+  max-width: 100%;
+}
+
+#allVersions {
+  width: 100%;
+  margin-top: 6px;
+}
+
+#versions [hidden] {
+  display: none;
+}
+
+footer {
+  border-top: 1px solid #d9d3c5;
+  margin-top: 16px;
+  padding-top: 12px;
+  font-size: 0.9rem;
+}
+
+footer p {
+  margin: 0 0 8px;
+  color: #464943;
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.footer-links a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: #2f3b33;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+
+/* Landscape compact ergonomics */
+@media (max-height: 500px) {
+  :root {
+    --top-gap: 6px;
+  }
+  .status-pill {
+    display: none;
+  }
+  .dock {
+    width: min(calc(100vw - 24px), 38rem);
+    gap: 5px;
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  }
+  .tool-btn {
+    flex-direction: row;
+    min-height: 44px;
+    gap: 6px;
+    font-size: 0.8rem;
+  }
+  .opacity-strip {
+    padding: 3px 10px;
+  }
+  .sheet {
+    max-height: 52dvh;
+  }
+  .toast {
+    top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 46px);
+  }
+}
+
+@media (max-width: 420px) {
+  .title-group strong {
+    max-width: 36vw;
+    font-size: 0.92rem;
+  }
+  .tool-btn {
+    font-size: 0.68rem;
+  }
+  .action-row,
+  .pref-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+<body data-paper="warm">
+  <main class="workspace">
+    <div id="viewport" class="viewport" aria-label="Tracing canvas">
+      <video id="cameraFeed" playsinline muted autoplay hidden></video>
+      <canvas id="stage"></canvas>
+      <div id="dropOverlay" class="drop-overlay" hidden>
+        <span data-text="dropHint">Drop image to load locally</span>
+      </div>
+    </div>
+
+    <header class="topbar">
+      <div class="title-group">
+        <strong id="appTitle" data-text="appTitle">Camera Lucida</strong>
+        <small class="version-line" dir="ltr"><span id="version">v002 · Beta</span> <span class="byline">by TaiOne</span></small>
+      </div>
+      <div class="topbar-actions">
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" class="icon-btn" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <div id="statusBadge" class="status-pill" aria-live="polite"></div>
+
+    <div id="dock" class="dock">
+      <section id="imageSheet" class="sheet" aria-label="Reference image" hidden>
+        <div class="sheet-head">
+          <span class="sheet-title" data-text="presetsTitle">Practice studies</span>
+          <button id="pickImageBtn" type="button" class="primary-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3M12 4v11m0-11-4 4m4-4 4 4"/></svg>
+            <span data-text="pickImage">Choose local photo</span>
+          </button>
+        </div>
+        <input id="fileInput" type="file" accept="image/*" hidden>
+        <div id="presetGrid" class="preset-grid"></div>
+      </section>
+
+      <section id="edgeSheet" class="sheet" aria-label="Edge outlines" hidden>
+        <div class="slider-row">
+          <label for="thresholdRange" data-text="edgeThreshold">Edge threshold</label>
+          <input id="thresholdRange" type="range" min="10" max="180" step="2" value="48">
+          <output id="thresholdValue" dir="ltr">48</output>
+        </div>
+        <div class="seg-row">
+          <span class="seg-label" data-text="inkMode">Line style</span>
+          <div class="seg-group" role="group">
+            <button type="button" data-ink="dark" data-text="inkDark">Dark ink</button>
+            <button type="button" data-ink="light" data-text="inkLight">Light chalk</button>
+            <button type="button" data-ink="paper" data-text="inkPaper">White sheet</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="adjustSheet" class="sheet" aria-label="Adjustments" hidden>
+        <div class="slider-row">
+          <label for="scaleRange" data-text="scale">Scale</label>
+          <input id="scaleRange" type="range" min="25" max="300" step="1" value="100">
+          <output id="scaleValue" dir="ltr">100%</output>
+        </div>
+        <div class="slider-row">
+          <label for="rotateRange" data-text="rotate">Rotate</label>
+          <input id="rotateRange" type="range" min="-180" max="180" step="1" value="0">
+          <output id="rotateValue" dir="ltr">0°</output>
+        </div>
+        <div class="action-row">
+          <button id="flipBtn" type="button" class="sub-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l-4 5 4 5V7zm8 0 4 5-4 5V7z"/></svg>
+            <span data-text="flipH">Mirror horizontally</span>
+          </button>
+          <button id="resetViewBtn" type="button" class="sub-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5"/></svg>
+            <span data-text="resetView">Reset view</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="opacity-strip">
+        <label for="opacityRange" data-text="opacity">Opacity</label>
+        <input id="opacityRange" type="range" min="0" max="100" step="1" value="60">
+        <output id="opacityValue" dir="ltr">60%</output>
+      </div>
+
+      <nav class="toolbar" aria-label="Main controls">
+        <button id="cameraBtn" type="button" class="tool-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2.6l1.3-2h6.2l1.3 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+          <span data-text="camera">Camera</span>
+        </button>
+        <button id="imageBtn" type="button" class="tool-btn" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>
+          <span data-text="image">Image</span>
+        </button>
+        <button id="edgeBtn" type="button" class="tool-btn" aria-pressed="false" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 16H3L12 3z"/><path d="M12 3v16M7.5 19 12 11l4.5 8"/></svg>
+          <span data-text="edge">Edges</span>
+        </button>
+        <button id="adjustBtn" type="button" class="tool-btn" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 12h4m4 0h8M4 17h12m4 0h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+          <span data-text="adjust">Adjust</span>
+        </button>
+        <button id="lockBtn" type="button" class="tool-btn" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <span data-text="lock">Lock</span>
+        </button>
+      </nav>
+    </div>
+
+    <div id="lockBar" class="lock-bar" hidden>
+      <button id="peekBtn" type="button" class="peek-pill" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span data-text="peek">Hold to peek</span>
+      </button>
+      <button id="unlockBtn" type="button" class="unlock-pill" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></svg>
+        <span data-text="unlock">Locked · tap to unlock</span>
+      </button>
+    </div>
+
+    <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" hidden></div>
+
+    <div id="errorBanner" class="error-banner" role="alert" hidden>
+      <span data-text="errorBanner">Something went wrong. You can reset preferences to recover.</span>
+      <button id="errorResetBtn" type="button" data-text="errorReset">Reset &amp; recover</button>
+    </div>
+  </main>
+
+  <dialog id="helpDialog" aria-labelledby="guide">
+    <form method="dialog" class="dialog-head">
+      <h2 id="guide" data-text="help">Help</h2>
+      <button id="close" aria-label="Close">×</button>
+    </form>
+
+    <div class="share-top">
+      <button id="shareBtn" type="button" class="share-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12-4 4m4-4 4 4M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>
+        <span data-text="shareApp">Share this tool</span>
+      </button>
+      <div id="shareFallback" class="share-fallback" hidden>
+        <small data-text="shareFallback">Copy the address below manually:</small>
+        <code id="shareUrl" dir="ltr"></code>
+      </div>
+    </div>
+
+    <section class="guide-block">
+      <h3 data-text="guideSetupTitle">Mount &amp; frame</h3>
+      <p data-rich="guideSetup"></p>
+      <h3 data-text="guideImageTitle">Reference image</h3>
+      <p data-rich="guideImage"></p>
+      <h3 data-text="guideEdgeTitle">Edge outlines</h3>
+      <p data-rich="guideEdge"></p>
+      <h3 data-text="guideLockTitle">Lock before sketching</h3>
+      <p data-rich="guideLock"></p>
+      <p class="privacy-note" data-rich="guidePrivacy"></p>
+    </section>
+
+    <section class="prefs-block">
+      <h3 data-text="prefsTitle">Preferences</h3>
+      <label class="toggle-row">
+        <span data-text="keepAwake">Keep screen awake while open</span>
+        <input id="keepAwakeToggle" type="checkbox" checked>
+      </label>
+      <label class="toggle-row">
+        <span data-text="guideGrid">Show center crosshair</span>
+        <input id="guideGridToggle" type="checkbox" checked>
+      </label>
+      <div class="seg-row pref-paper">
+        <span class="seg-label" data-text="paperTone">Preview paper tone</span>
+        <div class="seg-group" role="group">
+          <button type="button" data-paper-btn="light" data-text="paperLight">White</button>
+          <button type="button" data-paper-btn="warm" data-text="paperWarm">Warm</button>
+          <button type="button" data-paper-btn="dark" data-text="paperDark">Charcoal</button>
+        </div>
+      </div>
+      <div class="pref-actions">
+        <button id="switchCamBtn" type="button" class="sub-btn" data-text="switchCam">Switch camera</button>
+        <button id="resetAllBtn" type="button" class="sub-btn" data-text="resetAll">Reset all settings</button>
+      </div>
+    </section>
+
+    <p data-text="fixedVersion"></p>
+
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=camera-lucida&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <a id="otherApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="otherApps">Explore more apps by TaiOne ↗</a>
+        <details dir="ltr" lang="en"><summary>© 2026 TaiOne · MIT License</summary><pre>MIT License
+
+Copyright (c) 2026 TaiOne
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre></details>
+      </div>
+    </footer>
+  </dialog>
+<script>
+const RELEASE = 'v002';
+</script>
+<script>
+'use strict';
+
+const messages = {
+  "en": {
+    "name": "English",
+    "appTitle": "Camera Lucida",
+    "pastTitle": "Version history",
+    "pastCurrent": "Current version",
+    "pastHint": "Open a fixed version in a new tab with separate settings, or download its HTML file. Your current app stays unchanged.",
+    "openPast": "Open",
+    "savePast": "Download",
+    "pastAll": "Show all versions",
+    "pastLoading": "Loading…",
+    "pastEmpty": "No earlier versions available.",
+    "pastUnavailable": "Connect to the internet and reopen version history to retry.",
+    "language": "Language",
+    "auto": "Automatic",
+    "help": "Help",
+    "close": "Close",
+    "installApple": "In Safari, tap Share → Add to Home Screen → Add.",
+    "installAndroid": "In Chrome, open the ⋮ menu and choose Install or Add to Home screen. Follow the prompts.",
+    "download": "Download offline HTML",
+    "browserUpdates": "Your browser checks for updates when you open this page.",
+    "updates": "To update this installed app, select “Check for updates and install”. The new version takes effect next time you open it.",
+    "downloadHelp": "Save the current version as an offline HTML file. This does not update the installed app. Download again for a newer version.",
+    "fixedVersion": "The HTML file never updates itself, even online. Download it again for a newer version.",
+    "author": "TaiOne sounds like Taiwan. If these little tools make your day a bit easier, I hope they’ll bring Taiwan a little closer to your heart.",
+    "feedback": "Report issue / suggestion / wish",
+    "otherApps": "Explore more apps by TaiOne ↗",
+    "checkUpdate": "Check for updates and install",
+    "checking": "Checking…",
+    "latest": "Already up to date.",
+    "updated": "Update saved. It will apply next time you open the app.",
+    "updateFailed": "Update failed. Try again when online.",
+    "shareApp": "Share this tool",
+    "linkCopied": "Link copied.",
+    "shareFallback": "Copy the address below manually:",
+    "camera": "Camera",
+    "cameraOff": "Stop camera",
+    "cameraActive": "Live camera active",
+    "cameraReady": "Paper preview mode · tap Camera to trace live",
+    "cameraErr": "Camera unavailable. You can still practice on the paper backdrop.",
+    "cameraHttp": "Camera requires HTTPS. Use paper preview here or open the live site.",
+    "switchCam": "Switch camera",
+    "image": "Image",
+    "pickImage": "Choose local photo",
+    "presetsTitle": "Practice studies",
+    "presetStillLife": "Still life (sphere & cube)",
+    "presetVase": "Botanical vase",
+    "presetArchway": "Perspective archway",
+    "presetPortrait": "Head proportion grid",
+    "presetGrid": "Composition grid",
+    "edge": "Edges",
+    "edgeOn": "Edge mode on",
+    "edgeOff": "Original image",
+    "edgeThreshold": "Edge threshold",
+    "inkMode": "Line style",
+    "inkDark": "Dark ink",
+    "inkLight": "Light chalk",
+    "inkPaper": "White sheet",
+    "adjust": "Adjust",
+    "opacity": "Opacity",
+    "scale": "Scale",
+    "rotate": "Rotate",
+    "flipH": "Mirror horizontally",
+    "resetView": "Reset view",
+    "lock": "Lock",
+    "unlock": "Locked · tap to unlock",
+    "lockedToast": "Canvas locked for steady tracing.",
+    "unlockedToast": "Canvas unlocked.",
+    "dropHint": "Drop image to load locally",
+    "imageErr": "Could not load that image file.",
+    "prefsTitle": "Preferences",
+    "keepAwake": "Keep screen awake while open",
+    "guideGrid": "Show center crosshair",
+    "paperTone": "Preview paper tone",
+    "paperLight": "White",
+    "paperWarm": "Warm",
+    "paperDark": "Charcoal",
+    "resetAll": "Reset all settings",
+    "resetDone": "Settings reset.",
+    "guideSetupTitle": "Mount & frame",
+    "guideSetup": "Rest your phone flat on a tall cup, tripod, or book stack above your drawing sheet. Tap **Camera** to view your real paper and pen underneath.",
+    "guideImageTitle": "Reference image",
+    "guideImage": "Tap **Image** to pick a photo from your device or open a built-in geometric study. Drag with one finger to position, pinch with two fingers to **zoom and rotate**.",
+    "guideEdgeTitle": "Edge outlines",
+    "guideEdge": "Tap **Edges** to extract crisp outlines locally, then tune the **edge threshold** and line style right above the bar. Use **Adjust** for scale, rotation, and mirror flip.",
+    "guideLockTitle": "Lock before sketching",
+    "guideLock": "Tap **Lock** to freeze the image and hide controls so your hand never shifts the guide while drawing. Hold **Hold to peek** to check your paper underneath, or tap unlock.",
+    "guidePrivacy": "All photos, camera frames, and edge filters run **100% locally** in your browser. Nothing is ever uploaded.",
+    "errorBanner": "Something went wrong. You can reset preferences to recover.",
+    "errorReset": "Reset & recover",
+    "camFront": "Front",
+    "camRear": "Rear",
+    "peek": "Hold to peek",
+    "resetAllConfirm": "Tap again to confirm"
+  },
+  "zh-TW": {
+    "name": "繁體中文",
+    "appTitle": "光學描圖鏡",
+    "pastTitle": "歷史版本",
+    "pastCurrent": "目前版本",
+    "pastHint": "開啟舊版會另開分頁，版本固定、設定分開保存，不影響目前版本。也可下載單檔 HTML。",
+    "openPast": "開啟",
+    "savePast": "下載",
+    "pastAll": "顯示全部版本",
+    "pastLoading": "載入中…",
+    "pastEmpty": "目前沒有可用的舊版。",
+    "pastUnavailable": "無法載入。請確認網路連線後重新展開歷史版本。",
+    "language": "語言",
+    "auto": "自動偵測",
+    "help": "使用說明",
+    "close": "關閉",
+    "installApple": "在 Safari 點「分享」→「加入主畫面」→「加入」。",
+    "installAndroid": "在 Chrome 點「⋮」，選擇「安裝」或「加到主畫面」，再依畫面提示操作。",
+    "download": "下載離線版 HTML",
+    "browserUpdates": "連網開啟或重新載入時，瀏覽器會自動檢查並套用新版。",
+    "updates": "主畫面版只在你按「檢查更新並安裝」時更新，下次開啟時生效。",
+    "downloadHelp": "另存目前版本為離線 HTML。下載不會更新主畫面版。要用新版，請更新後再下載。",
+    "fixedVersion": "離線 HTML 即使連網也不會自動更新。想用新版時，請重新下載。",
+    "author": "TaiOne，諧音「臺灣」。希望你喜歡這些小工具，也因此多喜歡臺灣一點。",
+    "feedback": "回報問題／建議／敲碗",
+    "otherApps": "查看 TaiOne 的其他應用程式 ↗",
+    "checkUpdate": "檢查更新並安裝",
+    "checking": "檢查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下載，下次開啟時生效。",
+    "updateFailed": "更新失敗，請確認連線後再試。",
+    "shareApp": "分享這個工具",
+    "linkCopied": "已複製網址。",
+    "shareFallback": "請手動複製下方網址：",
+    "camera": "鏡頭",
+    "cameraOff": "關閉鏡頭",
+    "cameraActive": "後鏡頭即時取景中",
+    "cameraReady": "素描紙預覽模式 · 點「鏡頭」開始對照實紙",
+    "cameraErr": "無法開啟鏡頭，仍可在素描紙底圖上練習與抽線稿。",
+    "cameraHttp": "瀏覽器規定需在 HTTPS 網站才能啟用鏡頭；目前可使用紙張預覽練習。",
+    "switchCam": "切換前後鏡頭",
+    "image": "圖片",
+    "pickImage": "從本機選擇圖片",
+    "presetsTitle": "內建練習圖",
+    "presetStillLife": "靜物球體與立方體",
+    "presetVase": "古典雙耳花瓶",
+    "presetArchway": "單點透視拱門",
+    "presetPortrait": "頭型比例輔助線",
+    "presetGrid": "構圖與透視格線",
+    "edge": "線稿",
+    "edgeOn": "已開啟線稿模式",
+    "edgeOff": "已切回原圖",
+    "edgeThreshold": "線條閾值",
+    "inkMode": "線條樣式",
+    "inkDark": "深墨線",
+    "inkLight": "反白線",
+    "inkPaper": "白底稿",
+    "adjust": "調整",
+    "opacity": "透明度",
+    "scale": "縮放",
+    "rotate": "旋轉",
+    "flipH": "水平鏡像翻轉",
+    "resetView": "重置位置與角度",
+    "lock": "鎖定",
+    "unlock": "已鎖定 · 點此解鎖",
+    "lockedToast": "已鎖定畫布，放心下筆。",
+    "unlockedToast": "已解除鎖定。",
+    "dropHint": "放開滑鼠即可於本機載入圖片",
+    "imageErr": "無法讀取這張圖片檔案。",
+    "prefsTitle": "偏好設定",
+    "keepAwake": "描圖時保持螢幕恆亮",
+    "guideGrid": "顯示中央十字準星",
+    "paperTone": "預覽紙張底色",
+    "paperLight": "亮白",
+    "paperWarm": "暖米",
+    "paperDark": "深灰",
+    "resetAll": "重設所有設定",
+    "resetDone": "已重設設定。",
+    "guideSetupTitle": "架設手機與取景",
+    "guideSetup": "將手機平放在透明杯、支架或書疊上，讓後鏡頭朝下照向桌面真紙。點「**鏡頭**」即可即時疊合紙張與筆尖。",
+    "guideImageTitle": "載入參考圖",
+    "guideImage": "點「**圖片**」挑選本機照片或內建幾何練習圖。單指拖曳移動，雙指捏合可自由**縮放與旋轉**（電腦可用滾輪縮放）。",
+    "guideEdgeTitle": "一鍵抽出線稿",
+    "guideEdge": "點「**線稿**」即時抽出輪廓線，並可直接微調**線條閾值**與深墨／反白／白底稿樣式；縮放、旋轉與鏡像則在「**調整**」中控制。",
+    "guideLockTitle": "鎖定防誤觸",
+    "guideLock": "對準紙面後點「**鎖定**」，工具列與畫布手勢會暫時停用，避免畫圖時碰歪參考圖。描圖時可按住「**按住看原紙**」偷看筆跡，或點角落解鎖。",
+    "guidePrivacy": "所有照片、鏡頭畫面與邊緣濾鏡都在你的裝置內**100% 離線運算**，絕不上傳任何資料。",
+    "errorBanner": "發生預期外錯誤，可點此重設設定以恢復使用。",
+    "errorReset": "重設並恢復",
+    "camFront": "前鏡頭",
+    "camRear": "後鏡頭",
+    "peek": "按住看原紙",
+    "resetAllConfirm": "再按一次確認重設"
+  },
+  "zh-CN": {
+    "name": "简体中文",
+    "appTitle": "光学描图镜",
+    "pastTitle": "历史版本",
+    "pastCurrent": "当前版本",
+    "pastHint": "旧版会在新标签页中打开，版本固定，设置单独保存，不影响当前版本。也可下载单个 HTML 文件。",
+    "openPast": "打开",
+    "savePast": "下载",
+    "pastAll": "显示全部版本",
+    "pastLoading": "正在加载…",
+    "pastEmpty": "暂无可用的旧版。",
+    "pastUnavailable": "加载失败。请联网后重新展开历史版本。",
+    "language": "语言",
+    "auto": "自动检测",
+    "help": "使用说明",
+    "close": "关闭",
+    "installApple": "在 Safari 中点“分享”→“添加到主屏幕”→“添加”。",
+    "installAndroid": "在 Chrome 中点按“⋮”，选择“安装”或“添加到主屏幕”，再按提示操作。",
+    "download": "下载离线版 HTML",
+    "browserUpdates": "浏览器每次打开时自动检查并更新。",
+    "updates": "主屏幕版仅在你点击“检查更新并安装”时更新，下次打开时生效。",
+    "downloadHelp": "将当前版本另存为离线 HTML。下载不会更新已安装的应用。更新后请重新下载。",
+    "fixedVersion": "离线 HTML 即使联网也不会自动更新。想用新版时，请重新下载。",
+    "author": "TaiOne，谐音“台湾”。希望你喜欢这些小工具，也因此多喜欢台湾一点。",
+    "feedback": "反馈问题／建议／许愿",
+    "otherApps": "查看 TaiOne 的其他应用 ↗",
+    "checkUpdate": "检查更新并安装",
+    "checking": "检查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下载，下次打开时生效。",
+    "updateFailed": "更新失败，请检查网络后重试。",
+    "shareApp": "分享这个工具",
+    "linkCopied": "已复制链接。",
+    "shareFallback": "请手动复制下方链接：",
+    "camera": "镜头",
+    "cameraOff": "关闭镜头",
+    "cameraActive": "后置镜头实时取景中",
+    "cameraReady": "素描纸预览模式 · 点“镜头”对照实纸",
+    "cameraErr": "无法打开镜头，仍可在素描纸底图上练习。",
+    "cameraHttp": "浏览器要求 HTTPS 环境才能调用镜头；当前可使用纸张预览练习。",
+    "switchCam": "切换前后镜头",
+    "image": "图片",
+    "pickImage": "从本地选择图片",
+    "presetsTitle": "内置练习图",
+    "presetStillLife": "静物球体与立方体",
+    "presetVase": "古典双耳花瓶",
+    "presetArchway": "单点透视拱门",
+    "presetPortrait": "头型比例辅助线",
+    "presetGrid": "构图与透视网格",
+    "edge": "线稿",
+    "edgeOn": "已开启线稿模式",
+    "edgeOff": "已切回原图",
+    "edgeThreshold": "线条阈值",
+    "inkMode": "线条样式",
+    "inkDark": "深墨线",
+    "inkLight": "反白线",
+    "inkPaper": "白底稿",
+    "adjust": "调整",
+    "opacity": "透明度",
+    "scale": "缩放",
+    "rotate": "旋转",
+    "flipH": "水平镜像翻转",
+    "resetView": "重置位置与角度",
+    "lock": "锁定",
+    "unlock": "已锁定 · 点此解锁",
+    "lockedToast": "已锁定画布，放心下笔。",
+    "unlockedToast": "已解除锁定。",
+    "dropHint": "松开鼠标即可本地载入图片",
+    "imageErr": "无法读取该图片文件。",
+    "prefsTitle": "偏好设置",
+    "keepAwake": "描图时保持屏幕常亮",
+    "guideGrid": "显示中央十字准星",
+    "paperTone": "预览纸张底色",
+    "paperLight": "亮白",
+    "paperWarm": "暖米",
+    "paperDark": "深灰",
+    "resetAll": "重置所有设置",
+    "resetDone": "已重置设置。",
+    "guideSetupTitle": "架设手机与取景",
+    "guideSetup": "将手机平放在杯子、支架或书叠上，后置镜头朝下照向桌面真纸。点“**镜头**”即可实时叠加纸张与笔尖。",
+    "guideImageTitle": "载入参考图",
+    "guideImage": "点“**图片**”选择本地照片或内置几何练习图。单指拖动移动，双指捏合自由**缩放与旋转**。",
+    "guideEdgeTitle": "一键提取线稿",
+    "guideEdge": "点“**线稿**”实时提取轮廓线，并可直接微调**线条阈值**与线色；缩放、旋转与镜像在“**调整**”中控制。",
+    "guideLockTitle": "锁定防误触",
+    "guideLock": "对准纸面后点“**锁定**”冻结画面防误触。绘画时可按住“**按住看原纸**”查看纸面笔迹，或点角落解锁。",
+    "guidePrivacy": "所有照片、镜头画面与滤镜都在本地**100% 离线运行**，绝不上传。",
+    "errorBanner": "发生意外错误，可点此重置设置以恢复。",
+    "errorReset": "重置并恢复",
+    "camFront": "前置镜头",
+    "camRear": "后置镜头",
+    "peek": "按住看原纸",
+    "resetAllConfirm": "再按一次确认重置"
+  },
+  "ja": {
+    "name": "日本語",
+    "appTitle": "光学描図鏡",
+    "pastTitle": "バージョン履歴",
+    "pastCurrent": "現在のバージョン",
+    "pastHint": "旧版は別のタブで開きます。自動更新はなく、設定は別に保存されます。現在の版には影響しません。HTML ファイルもダウンロードできます。",
+    "openPast": "開く",
+    "savePast": "ダウンロード",
+    "pastAll": "すべてのバージョンを表示",
+    "pastLoading": "読み込み中…",
+    "pastEmpty": "利用できる旧版はありません。",
+    "pastUnavailable": "接続を確認して履歴を開き直してください。",
+    "language": "言語",
+    "auto": "自動",
+    "help": "使い方",
+    "close": "閉じる",
+    "installApple": "Safari で「共有」→「ホーム画面に追加」→「追加」。",
+    "installAndroid": "Chrome で「⋮」をタップし、「インストール」または「ホーム画面に追加」を選んで画面の指示に従います。",
+    "download": "オフライン版 HTML を保存",
+    "browserUpdates": "ブラウザでは開くたびに更新を確認します。",
+    "updates": "インストール版は「更新を確認してインストール」を押したときだけ更新され、次回起動時に反映されます。",
+    "downloadHelp": "現在の版をオフライン用 HTML として保存します。インストール版は更新されません。更新後に再度ダウンロードしてください。",
+    "fixedVersion": "HTML ファイルはオンラインでも自動更新されません。新版を使うには再度ダウンロードしてください。",
+    "author": "TaiOne は「台湾」と響きが似ています。この小さなツールを気に入って、台湾のことも少し好きになってくれたらうれしいです。",
+    "feedback": "不具合報告・ご提案・リクエスト",
+    "otherApps": "TaiOne の他のアプリを見る ↗",
+    "checkUpdate": "更新を確認してインストール",
+    "checking": "確認中…",
+    "latest": "最新のバージョンです。",
+    "updated": "次回起動時に新しいバージョンが適用されます。",
+    "updateFailed": "更新できませんでした。接続を確認して再試行してください。",
+    "shareApp": "このツールを共有",
+    "linkCopied": "リンクをコピーしました。",
+    "shareFallback": "下の URL をコピーしてください：",
+    "camera": "カメラ",
+    "cameraOff": "カメラ停止",
+    "cameraActive": "背面カメラ表示中",
+    "cameraReady": "スケッチ用紙プレビュー · 「カメラ」で実紙を投影",
+    "cameraErr": "カメラを使用できません。紙プレビューで練習できます。",
+    "cameraHttp": "カメラには HTTPS 環境が必要です。紙プレビューで利用できます。",
+    "switchCam": "カメラ切替",
+    "image": "画像",
+    "pickImage": "端末から画像を選択",
+    "presetsTitle": "練習用サンプル",
+    "presetStillLife": "静物（球体と立方体）",
+    "presetVase": "花瓶と植物",
+    "presetArchway": "一点透視のアーチ",
+    "presetPortrait": "頭部比率ガイド",
+    "presetGrid": "構図グリッド",
+    "edge": "線画",
+    "edgeOn": "線画モード有効",
+    "edgeOff": "元画像を表示中",
+    "edgeThreshold": "エッジしきい値",
+    "inkMode": "線スタイル",
+    "inkDark": "黒インク",
+    "inkLight": "白抜き線",
+    "inkPaper": "白紙線画",
+    "adjust": "調整",
+    "opacity": "不透明度",
+    "scale": "拡大率",
+    "rotate": "回転",
+    "flipH": "左右反転",
+    "resetView": "位置をリセット",
+    "lock": "ロック",
+    "unlock": "ロック中 · タップして解除",
+    "lockedToast": "誤操作防止のためロックしました。",
+    "unlockedToast": "ロックを解除しました。",
+    "dropHint": "画像をドロップしてローカル読込",
+    "imageErr": "画像を読み込めませんでした。",
+    "prefsTitle": "環境設定",
+    "keepAwake": "作業中は画面を点灯維持",
+    "guideGrid": "中央十字線を表示",
+    "paperTone": "プレビュー紙の色",
+    "paperLight": "白",
+    "paperWarm": "生成り",
+    "paperDark": "濃灰",
+    "resetAll": "設定を初期化",
+    "resetDone": "設定を初期化しました。",
+    "guideSetupTitle": "固定と投影",
+    "guideSetup": "コップやスタンドの上にスマホを置き、背面カメラで紙を映します。「**カメラ**」を押すと手元の紙に重ねて見られます。",
+    "guideImageTitle": "下絵の選択",
+    "guideImage": "「**画像**」で端末の写真や内蔵サンプルを開きます。1本指で移動、2本指で**拡大・回転**できます。",
+    "guideEdgeTitle": "線画抽出",
+    "guideEdge": "「**線画**」で輪郭線だけを抽出し、そのまま**しきい値**と線色を調整できます。拡大・回転・反転は「**調整**」で行えます。",
+    "guideLockTitle": "ロックして描く",
+    "guideLock": "「**ロック**」で操作を固定し、描画中のズレを防ぎます。**長押しで紙を見る**で下の線を確認でき、解除ボタンで元に戻せます。",
+    "guidePrivacy": "画像・カメラ映像・線画処理はすべて**端末内で完結（オフライン）**し、送信は一切行いません。",
+    "errorBanner": "予期しないエラーが発生しました。設定を初期化できます。",
+    "errorReset": "初期化して回復",
+    "camFront": "前面",
+    "camRear": "背面",
+    "peek": "長押しで紙を見る",
+    "resetAllConfirm": "もう一度押して確定"
+  },
+  "ko": {
+    "name": "한국어",
+    "appTitle": "광학 스케치 미러",
+    "pastTitle": "버전 기록",
+    "pastCurrent": "현재 버전",
+    "pastHint": "이전 버전은 새 탭에서 열리며 자동으로 업데이트되지 않습니다. 설정은 별도로 저장되며 현재 버전에는 영향을 주지 않습니다. HTML 파일도 받을 수 있습니다.",
+    "openPast": "열기",
+    "savePast": "다운로드",
+    "pastAll": "모든 버전 표시",
+    "pastLoading": "불러오는 중…",
+    "pastEmpty": "사용 가능한 이전 버전이 없습니다.",
+    "pastUnavailable": "인터넷 연결을 확인하고 버전 기록을 다시 여세요.",
+    "language": "언어",
+    "auto": "자동",
+    "help": "도움말",
+    "close": "닫기",
+    "installApple": "Safari에서 공유 → 홈 화면에 추가 → 추가를 탭하세요.",
+    "installAndroid": "Chrome에서 ⋮ 메뉴를 열고 설치 또는 홈 화면에 추가를 선택한 다음 화면 안내를 따르세요.",
+    "download": "오프라인 HTML 다운로드",
+    "browserUpdates": "브라우저에서는 열 때마다 업데이트를 확인합니다.",
+    "updates": "설치된 앱은 ‘업데이트 확인 및 설치’를 누를 때만 업데이트됩니다. 다음 실행부터 적용됩니다.",
+    "downloadHelp": "현재 버전을 오프라인 HTML로 저장합니다. 설치된 앱은 업데이트되지 않습니다. 업데이트 후 다시 다운로드하세요.",
+    "fixedVersion": "HTML 파일은 인터넷에 연결해도 자동으로 업데이트되지 않습니다. 새 버전은 다시 다운로드하세요.",
+    "author": "TaiOne은 대만의 영어 이름인 Taiwan과 발음이 비슷해요. 이 작은 도구들이 마음에 드셨다면 대만도 조금 더 좋아해 주시면 좋겠어요.",
+    "feedback": "문제 신고 / 제안 / 새 앱 요청",
+    "otherApps": "TaiOne의 다른 앱 보기 ↗",
+    "checkUpdate": "업데이트 확인 및 설치",
+    "checking": "확인 중…",
+    "latest": "최신 버전입니다.",
+    "updated": "새 버전은 다음에 열 때 적용됩니다.",
+    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+    "shareApp": "이 도구 공유",
+    "linkCopied": "링크가 복사되었습니다.",
+    "shareFallback": "아래 주소를 직접 복사하세요:",
+    "camera": "카메라",
+    "cameraOff": "카메라 끄기",
+    "cameraActive": "후면 카메라 실행 중",
+    "cameraReady": "스케치 종이 미리보기 · 카메라로 종이 비추기",
+    "cameraErr": "카메라를 열 수 없습니다. 종이 미리보기로 연습할 수 있습니다.",
+    "cameraHttp": "카메라는 HTTPS에서만 작동합니다. 종이 미리보기를 사용하세요.",
+    "switchCam": "카메라 전환",
+    "image": "이미지",
+    "pickImage": "기기에서 사진 선택",
+    "presetsTitle": "연습용 도형",
+    "presetStillLife": "정물(구와 정육면체)",
+    "presetVase": "꽃병과 잎",
+    "presetArchway": "투시 아치문",
+    "presetPortrait": "두상 비율 가이드",
+    "presetGrid": "구도 격자선",
+    "edge": "선화",
+    "edgeOn": "선화 모드 켜짐",
+    "edgeOff": "원본 이미지",
+    "edgeThreshold": "윤곽 임계값",
+    "inkMode": "선 스타일",
+    "inkDark": "어두운 잉크",
+    "inkLight": "밝은 선",
+    "inkPaper": "흰 종이",
+    "adjust": "조정",
+    "opacity": "투명도",
+    "scale": "확대/축소",
+    "rotate": "회전",
+    "flipH": "좌우 반전",
+    "resetView": "위치 초기화",
+    "lock": "잠금",
+    "unlock": "잠김 · 탭하여 해제",
+    "lockedToast": "그리는 동안 움직이지 않게 잠갔습니다.",
+    "unlockedToast": "잠금을 해제했습니다.",
+    "dropHint": "이미지를 놓아 로컬로 불러오기",
+    "imageErr": "이미지를 불러올 수 없습니다.",
+    "prefsTitle": "환경설정",
+    "keepAwake": "화면 꺼짐 방지 유지",
+    "guideGrid": "중앙 십자선 표시",
+    "paperTone": "미리보기 종이 색",
+    "paperLight": "흰색",
+    "paperWarm": "따뜻한 색",
+    "paperDark": "짙은 회색",
+    "resetAll": "모든 설정 초기화",
+    "resetDone": "설정이 초기화되었습니다.",
+    "guideSetupTitle": "거치 및 구도",
+    "guideSetup": "컵이나 거치대 위에 휴대폰을 올려 종이를 비추세요. **카메라**를 누르면 실제 종이와 연필을 보며 겹쳐 그릴 수 있습니다.",
+    "guideImageTitle": "참고 이미지",
+    "guideImage": "**이미지**에서 기기 사진이나 연습 도형을 선택하세요. 한 손가락으로 이동, 두 손가락으로 **확대·회전**합니다.",
+    "guideEdgeTitle": "윤곽선 추출",
+    "guideEdge": "**선화**를 눌러 윤곽선만 추출하고 **임계값**과 선 색을 바로 조정하세요. 크기·회전·반전은 **조정**에서 바꿉니다.",
+    "guideLockTitle": "오터치 방지 잠금",
+    "guideLock": "**잠금**으로 화면을 고정해 그림이 밀리지 않게 하세요. **길게 눌러 종이 보기**로 아래 연필선을 확인하고, 잠금 해제로 돌아갑니다.",
+    "guidePrivacy": "모든 사진과 필터 처리는 **100% 기기 내부**에서만 실행되며 업로드되지 않습니다.",
+    "errorBanner": "오류가 발생했습니다. 설정을 초기화하여 복구할 수 있습니다.",
+    "errorReset": "초기화 및 복구",
+    "camFront": "전면",
+    "camRear": "후면",
+    "peek": "길게 눌러 종이 보기",
+    "resetAllConfirm": "한 번 더 눌러 확인"
+  },
+  "es": {
+    "name": "Español",
+    "appTitle": "Cámara Lúcida",
+    "pastTitle": "Historial de versiones",
+    "pastCurrent": "Versión actual",
+    "pastHint": "Abre una versión fija en otra pestaña con ajustes independientes o descarga el archivo HTML. La versión actual no cambia.",
+    "openPast": "Abrir",
+    "savePast": "Descargar",
+    "pastAll": "Ver todas las versiones",
+    "pastLoading": "Cargando…",
+    "pastEmpty": "No hay versiones anteriores disponibles.",
+    "pastUnavailable": "Comprueba la conexión y vuelve a abrir el historial.",
+    "language": "Idioma",
+    "auto": "Automático",
+    "help": "Ayuda",
+    "close": "Cerrar",
+    "installApple": "En Safari, toca Compartir → Añadir a pantalla de inicio → Añadir.",
+    "installAndroid": "En Chrome, abre el menú ⋮, elige Instalar o Añadir a la pantalla de inicio y sigue las instrucciones.",
+    "download": "Descargar HTML sin conexión",
+    "browserUpdates": "El navegador busca actualizaciones al abrir la página.",
+    "updates": "Para actualizar la aplicación instalada, pulsa «Buscar e instalar actualizaciones». El cambio se aplicará al volver a abrirla.",
+    "downloadHelp": "Guarda la versión actual como HTML sin conexión. La descarga no actualiza la aplicación instalada. Vuelve a descargar el archivo tras actualizar.",
+    "fixedVersion": "El archivo HTML no se actualiza automáticamente, ni siquiera con conexión. Vuelve a descargarlo para obtener una versión nueva.",
+    "author": "TaiOne suena a Taiwán. Si te gustan estas pequeñas herramientas, espero que también le tomes un poco más de cariño a Taiwán.",
+    "feedback": "Reportar problema / sugerencia / idea",
+    "otherApps": "Ver más apps de TaiOne ↗",
+    "checkUpdate": "Buscar e instalar actualizaciones",
+    "checking": "Buscando…",
+    "latest": "Ya tienes la última versión.",
+    "updated": "La actualización se aplicará la próxima vez que abras la aplicación.",
+    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo.",
+    "shareApp": "Compartir esta herramienta",
+    "linkCopied": "Enlace copiado.",
+    "shareFallback": "Copia la dirección manualmente:",
+    "camera": "Cámara",
+    "cameraOff": "Detener cámara",
+    "cameraActive": "Cámara trasera activa",
+    "cameraReady": "Vista en papel · pulsa Cámara para calcar en vivo",
+    "cameraErr": "Cámara no disponible. Puedes practicar sobre el papel virtual.",
+    "cameraHttp": "La cámara requiere HTTPS. Usa la vista previa de papel.",
+    "switchCam": "Cambiar cámara",
+    "image": "Imagen",
+    "pickImage": "Elegir foto local",
+    "presetsTitle": "Estudios de práctica",
+    "presetStillLife": "Bodegón (esfera y cubo)",
+    "presetVase": "Jarrón botánico",
+    "presetArchway": "Arco en perspectiva",
+    "presetPortrait": "Proporciones de cabeza",
+    "presetGrid": "Cuadrícula de composición",
+    "edge": "Bordes",
+    "edgeOn": "Modo de bordes activo",
+    "edgeOff": "Imagen original",
+    "edgeThreshold": "Umbral de borde",
+    "inkMode": "Estilo de línea",
+    "inkDark": "Tinta oscura",
+    "inkLight": "Tiza clara",
+    "inkPaper": "Hoja blanca",
+    "adjust": "Ajustar",
+    "opacity": "Opacidad",
+    "scale": "Escala",
+    "rotate": "Rotar",
+    "flipH": "Espejo horizontal",
+    "resetView": "Restablecer posición",
+    "lock": "Bloquear",
+    "unlock": "Bloqueado · toca para desbloquear",
+    "lockedToast": "Lienzo bloqueado para dibujar firme.",
+    "unlockedToast": "Lienzo desbloqueado.",
+    "dropHint": "Suelta la imagen para cargarla",
+    "imageErr": "No se pudo cargar esa imagen.",
+    "prefsTitle": "Preferencias",
+    "keepAwake": "Mantener pantalla encendida",
+    "guideGrid": "Mostrar cruz central",
+    "paperTone": "Tono del papel virtual",
+    "paperLight": "Blanco",
+    "paperWarm": "Cálido",
+    "paperDark": "Carbón",
+    "resetAll": "Restablecer todo",
+    "resetDone": "Ajustes restablecidos.",
+    "guideSetupTitle": "Montaje y encuadre",
+    "guideSetup": "Apoya el móvil sobre un vaso o soporte mirando al papel. Pulsa **Cámara** para ver tu lápiz y la hoja en vivo.",
+    "guideImageTitle": "Imagen de referencia",
+    "guideImage": "Pulsa **Imagen** para abrir una foto o un estudio geométrico. Arrastra para mover y pellizca para **ampliar y rotar**.",
+    "guideEdgeTitle": "Contornos",
+    "guideEdge": "Pulsa **Bordes** para extraer contornos y ajusta el **umbral** y estilo de línea al instante. Usa **Ajustar** para escala, giro y espejo.",
+    "guideLockTitle": "Bloquear al calcar",
+    "guideLock": "Pulsa **Bloquear** para fijar la guía mientras dibujas. Mantén **Mantén para ver papel** para revisar tu trazo o pulsa desbloquear.",
+    "guidePrivacy": "Todo el procesamiento es **100% local**. Ninguna imagen sale de tu dispositivo.",
+    "errorBanner": "Ocurrió un error. Puedes restablecer los ajustes.",
+    "errorReset": "Restablecer",
+    "camFront": "Frontal",
+    "camRear": "Trasera",
+    "peek": "Mantén para ver papel",
+    "resetAllConfirm": "Pulsa otra vez para confirmar"
+  },
+  "pt": {
+    "name": "Português",
+    "appTitle": "Câmara Lúcida",
+    "pastTitle": "Histórico de versões",
+    "pastCurrent": "Versão atual",
+    "pastHint": "Abra uma versão fixa em outra aba com configurações separadas ou baixe o arquivo HTML. A versão atual não muda.",
+    "openPast": "Abrir",
+    "savePast": "Baixar",
+    "pastAll": "Ver todas as versões",
+    "pastLoading": "Carregando…",
+    "pastEmpty": "Não há versões anteriores disponíveis.",
+    "pastUnavailable": "Confira a conexão e abra o histórico novamente.",
+    "language": "Idioma",
+    "auto": "Automático",
+    "help": "Ajuda",
+    "close": "Fechar",
+    "installApple": "No Safari, toque em Compartilhar → Adicionar à Tela de Início → Adicionar.",
+    "installAndroid": "No Chrome, abra o menu ⋮, escolha Instalar ou Adicionar à tela inicial e siga as instruções.",
+    "download": "Baixar HTML para uso offline",
+    "browserUpdates": "O navegador procura atualizações ao abrir a página.",
+    "updates": "Para atualizar o aplicativo instalado, toque em “Verificar e instalar atualizações”. A nova versão será usada na próxima abertura.",
+    "downloadHelp": "Salva a versão atual como HTML offline. O download não atualiza o aplicativo instalado. Baixe o arquivo novamente após atualizar.",
+    "fixedVersion": "O arquivo HTML não se atualiza sozinho, mesmo com internet. Baixe-o novamente para obter uma versão mais recente.",
+    "author": "TaiOne soa como Taiwan. Se você gostar destas pequenas ferramentas, espero que goste um pouquinho mais de Taiwan também.",
+    "feedback": "Relatar problema / sugestão / ideia",
+    "otherApps": "Ver mais apps de TaiOne ↗",
+    "checkUpdate": "Verificar e instalar atualizações",
+    "checking": "Verificando…",
+    "latest": "Você já tem a versão mais recente.",
+    "updated": "A nova versão será aplicada na próxima vez que abrir o app.",
+    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente.",
+    "shareApp": "Compartilhar esta ferramenta",
+    "linkCopied": "Link copiado.",
+    "shareFallback": "Copie o endereço abaixo:",
+    "camera": "Câmera",
+    "cameraOff": "Parar câmera",
+    "cameraActive": "Câmera traseira ativa",
+    "cameraReady": "Modo papel · toque em Câmera para desenhar",
+    "cameraErr": "Câmera indisponível. Pratique no fundo de papel.",
+    "cameraHttp": "A câmera requer HTTPS. Use o modo papel aqui.",
+    "switchCam": "Trocar câmera",
+    "image": "Imagem",
+    "pickImage": "Escolher foto local",
+    "presetsTitle": "Estudos de prática",
+    "presetStillLife": "Natureza-morta (esfera e cubo)",
+    "presetVase": "Vaso botânico",
+    "presetArchway": "Arco em perspectiva",
+    "presetPortrait": "Grade de proporção facial",
+    "presetGrid": "Grade de composição",
+    "edge": "Traços",
+    "edgeOn": "Modo de traços ativo",
+    "edgeOff": "Imagem original",
+    "edgeThreshold": "Limiar de borda",
+    "inkMode": "Estilo do traço",
+    "inkDark": "Tinta escura",
+    "inkLight": "Giz claro",
+    "inkPaper": "Folha branca",
+    "adjust": "Ajustar",
+    "opacity": "Opacidade",
+    "scale": "Escala",
+    "rotate": "Girar",
+    "flipH": "Espelhar horizontal",
+    "resetView": "Redefinir posição",
+    "lock": "Bloquear",
+    "unlock": "Bloqueado · toque para liberar",
+    "lockedToast": "Tela bloqueada para traçar com firmeza.",
+    "unlockedToast": "Tela desbloqueada.",
+    "dropHint": "Solte a imagem para abrir localmente",
+    "imageErr": "Não foi possível abrir a imagem.",
+    "prefsTitle": "Preferências",
+    "keepAwake": "Manter tela ligada",
+    "guideGrid": "Mostrar mira central",
+    "paperTone": "Tom do papel",
+    "paperLight": "Branco",
+    "paperWarm": "Quente",
+    "paperDark": "Carvão",
+    "resetAll": "Redefinir tudo",
+    "resetDone": "Configurações redefinidas.",
+    "guideSetupTitle": "Suporte e enquadramento",
+    "guideSetup": "Apoie o celular em um copo ou suporte sobre a folha. Toque em **Câmera** para ver o papel e o lápis ao vivo.",
+    "guideImageTitle": "Imagem de referência",
+    "guideImage": "Toque em **Imagem** para escolher uma foto ou estudo geométrico. Arraste para mover e faça pinça para **ampliar e girar**.",
+    "guideEdgeTitle": "Contornos",
+    "guideEdge": "Toque em **Traços** para extrair contornos e regule o **limiar** e a cor da linha logo acima. Use **Ajustar** para escala, rotação e espelho.",
+    "guideLockTitle": "Bloquear antes de desenhar",
+    "guideLock": "Toque em **Travar** para fixar a referência ao desenhar. Segure **Segure para ver o papel** para conferir seus traços ou toque para destravar.",
+    "guidePrivacy": "Tudo roda **100% localmente** sem enviar imagens para a rede.",
+    "errorBanner": "Ocorreu um erro. Você pode redefinir os ajustes.",
+    "errorReset": "Redefinir",
+    "camFront": "Frontal",
+    "camRear": "Traseira",
+    "peek": "Segure para ver o papel",
+    "resetAllConfirm": "Toque novamente para confirmar"
+  },
+  "fr": {
+    "name": "Français",
+    "appTitle": "Chambre Claire",
+    "pastTitle": "Historique des versions",
+    "pastCurrent": "Version actuelle",
+    "pastHint": "Ouvrez une version fixe dans un nouvel onglet avec ses propres réglages ou téléchargez le fichier HTML. La version actuelle reste inchangée.",
+    "openPast": "Ouvrir",
+    "savePast": "Télécharger",
+    "pastAll": "Voir toutes les versions",
+    "pastLoading": "Chargement…",
+    "pastEmpty": "Aucune version antérieure disponible.",
+    "pastUnavailable": "Vérifiez votre connexion et rouvrez l’historique.",
+    "language": "Langue",
+    "auto": "Automatique",
+    "help": "Aide",
+    "close": "Fermer",
+    "installApple": "Dans Safari, touchez Partager → Sur l’écran d’accueil → Ajouter.",
+    "installAndroid": "Dans Chrome, ouvrez le menu ⋮, choisissez Installer ou Ajouter à l’écran d’accueil, puis suivez les instructions.",
+    "download": "Télécharger le fichier HTML hors ligne",
+    "browserUpdates": "Le navigateur recherche les mises à jour à chaque ouverture.",
+    "updates": "Pour mettre à jour l’application installée, choisissez « Rechercher et installer les mises à jour ». La mise à jour prendra effet à la prochaine ouverture.",
+    "downloadHelp": "Enregistre la version actuelle en HTML hors ligne sans mettre à jour l’application installée. Téléchargez à nouveau le fichier après la mise à jour.",
+    "fixedVersion": "Le fichier HTML ne se met jamais à jour automatiquement, même en ligne. Téléchargez-le à nouveau pour obtenir une version plus récente.",
+    "author": "TaiOne se prononce presque comme Taïwan. Si ces petits outils vous plaisent, j’espère qu’ils vous feront aimer Taïwan un peu plus.",
+    "feedback": "Signaler un bug / suggestion / idée",
+    "otherApps": "Autres apps de TaiOne ↗",
+    "checkUpdate": "Rechercher et installer les mises à jour",
+    "checking": "Vérification…",
+    "latest": "La version est à jour.",
+    "updated": "La mise à jour s’appliquera à la prochaine ouverture.",
+    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez.",
+    "shareApp": "Partager cet outil",
+    "linkCopied": "Lien copié.",
+    "shareFallback": "Copiez l’adresse ci-dessous :",
+    "camera": "Caméra",
+    "cameraOff": "Arrêter caméra",
+    "cameraActive": "Caméra arrière active",
+    "cameraReady": "Aperçu papier · touchez Caméra pour calquer",
+    "cameraErr": "Caméra indisponible. Entraînez-vous sur le fond papier.",
+    "cameraHttp": "La caméra exige HTTPS. Utilisez l’aperçu papier.",
+    "switchCam": "Changer de caméra",
+    "image": "Image",
+    "pickImage": "Choisir une photo locale",
+    "presetsTitle": "Études de dessin",
+    "presetStillLife": "Nature morte (sphère & cube)",
+    "presetVase": "Vase botanique",
+    "presetArchway": "Arche en perspective",
+    "presetPortrait": "Grille de portrait",
+    "presetGrid": "Grille de composition",
+    "edge": "Contours",
+    "edgeOn": "Mode contours actif",
+    "edgeOff": "Image d’origine",
+    "edgeThreshold": "Seuil de contour",
+    "inkMode": "Style de trait",
+    "inkDark": "Encre noire",
+    "inkLight": "Craie claire",
+    "inkPaper": "Feuille blanche",
+    "adjust": "Réglages",
+    "opacity": "Opacité",
+    "scale": "Échelle",
+    "rotate": "Rotation",
+    "flipH": "Miroir horizontal",
+    "resetView": "Réinitialiser",
+    "lock": "Verrouiller",
+    "unlock": "Verrouillé · toucher pour ouvrir",
+    "lockedToast": "Canevas verrouillé pour tracer.",
+    "unlockedToast": "Canevas déverrouillé.",
+    "dropHint": "Déposez une image ici",
+    "imageErr": "Impossible de lire ce fichier image.",
+    "prefsTitle": "Préférences",
+    "keepAwake": "Garder l’écran allumé",
+    "guideGrid": "Afficher la croix centrale",
+    "paperTone": "Teinte du papier",
+    "paperLight": "Blanc",
+    "paperWarm": "Chaud",
+    "paperDark": "Charbon",
+    "resetAll": "Tout réinitialiser",
+    "resetDone": "Réglages réinitialisés.",
+    "guideSetupTitle": "Support et cadrage",
+    "guideSetup": "Posez le téléphone sur un verre ou un support au-dessus du papier. Touchez **Caméra** pour voir votre crayon.",
+    "guideImageTitle": "Image modèle",
+    "guideImage": "Touchez **Image** pour importer une photo ou un modèle géométrique. Glissez et pincez pour **zoomer et pivoter**.",
+    "guideEdgeTitle": "Extraction des contours",
+    "guideEdge": "Touchez **Contours** pour isoler le trait et ajuster le **seuil** ainsi que le style. **Réglages** gère l’échelle, la rotation et le miroir.",
+    "guideLockTitle": "Verrouiller",
+    "guideLock": "Touchez **Verrouiller** pour figer le modèle. Maintenez **Maintenir pour voir le papier** pour vérifier votre dessin, ou déverrouillez.",
+    "guidePrivacy": "Tout est traité **100% hors ligne** sur votre appareil, sans aucun envoi.",
+    "errorBanner": "Une erreur est survenue. Réinitialisez pour reprendre.",
+    "errorReset": "Réinitialiser",
+    "camFront": "Avant",
+    "camRear": "Arrière",
+    "peek": "Maintenir pour voir le papier",
+    "resetAllConfirm": "Appuyez encore pour confirmer"
+  },
+  "de": {
+    "name": "Deutsch",
+    "appTitle": "Zeichenspiegel",
+    "pastTitle": "Versionsverlauf",
+    "pastCurrent": "Aktuelle Version",
+    "pastHint": "Öffne eine feste Version mit eigenen Einstellungen in einem neuen Tab oder lade die HTML-Datei herunter. Die aktuelle Version bleibt unverändert.",
+    "openPast": "Öffnen",
+    "savePast": "Herunterladen",
+    "pastAll": "Alle Versionen anzeigen",
+    "pastLoading": "Wird geladen…",
+    "pastEmpty": "Keine älteren Versionen verfügbar.",
+    "pastUnavailable": "Prüfe die Internetverbindung und öffne den Versionsverlauf erneut.",
+    "language": "Sprache",
+    "auto": "Automatisch",
+    "help": "Hilfe",
+    "close": "Schließen",
+    "installApple": "In Safari auf Teilen → Zum Home-Bildschirm → Hinzufügen tippen.",
+    "installAndroid": "Öffne in Chrome das Menü ⋮, wähle „Installieren“ oder „Zum Startbildschirm hinzufügen“ und folge den Anweisungen.",
+    "download": "HTML für die Offline-Nutzung laden",
+    "browserUpdates": "Der Browser sucht bei jedem Öffnen nach Updates.",
+    "updates": "Zum Aktualisieren der installierten App „Updates suchen und installieren“ wählen. Die neue Version wird beim nächsten Öffnen aktiv.",
+    "downloadHelp": "Speichert die aktuelle Version als Offline-HTML. Die installierte App bleibt unverändert. Nach einem Update die Datei erneut herunterladen.",
+    "fixedVersion": "Die HTML-Datei wird auch mit Internetverbindung nicht automatisch aktualisiert. Lade sie für eine neuere Version erneut herunter.",
+    "author": "TaiOne klingt wie Taiwan. Wenn dir diese kleinen Helfer gefallen, hoffe ich, dass dir auch Taiwan ein wenig mehr ans Herz wächst.",
+    "feedback": "Problem melden / Vorschlag / Wunsch",
+    "otherApps": "Weitere Apps von TaiOne ↗",
+    "checkUpdate": "Updates suchen und installieren",
+    "checking": "Suche läuft…",
+    "latest": "Die Version ist aktuell.",
+    "updated": "Das Update wird beim nächsten Öffnen wirksam.",
+    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+    "shareApp": "Werkzeug teilen",
+    "linkCopied": "Link kopiert.",
+    "shareFallback": "Adresse manuell kopieren:",
+    "camera": "Kamera",
+    "cameraOff": "Kamera aus",
+    "cameraActive": "Rückkamera aktiv",
+    "cameraReady": "Papiervorschau · Kamera für Live-Ansicht",
+    "cameraErr": "Kamera nicht verfügbar. Papiervorschau bleibt nutzbar.",
+    "cameraHttp": "Kamera benötigt HTTPS. Nutze die Papiervorschau.",
+    "switchCam": "Kamera wechseln",
+    "image": "Bild",
+    "pickImage": "Lokales Bild wählen",
+    "presetsTitle": "Übungsvorlagen",
+    "presetStillLife": "Stillleben (Kugel & Würfel)",
+    "presetVase": "Botanische Vase",
+    "presetArchway": "Perspektivbogen",
+    "presetPortrait": "Kopfproportionen",
+    "presetGrid": "Kompositionsraster",
+    "edge": "Linien",
+    "edgeOn": "Linienmodus aktiv",
+    "edgeOff": "Originalbild",
+    "edgeThreshold": "Kantenschwelle",
+    "inkMode": "Linienstil",
+    "inkDark": "Dunkle Tinte",
+    "inkLight": "Helle Kreide",
+    "inkPaper": "Weißes Blatt",
+    "adjust": "Anpassen",
+    "opacity": "Deckkraft",
+    "scale": "Zoom",
+    "rotate": "Drehen",
+    "flipH": "Horizontal spiegeln",
+    "resetView": "Position zurücksetzen",
+    "lock": "Sperren",
+    "unlock": "Gesperrt · zum Entsperren tippen",
+    "lockedToast": "Ansicht zum Zeichnen gesperrt.",
+    "unlockedToast": "Ansicht entsperrt.",
+    "dropHint": "Bild hier ablegen",
+    "imageErr": "Bilddatei konnte nicht geladen werden.",
+    "prefsTitle": "Einstellungen",
+    "keepAwake": "Bildschirm aktiv lassen",
+    "guideGrid": "Fadenkreuz anzeigen",
+    "paperTone": "Vorschau-Papierfarbe",
+    "paperLight": "Weiß",
+    "paperWarm": "Warm",
+    "paperDark": "Anthrazit",
+    "resetAll": "Einstellungen zurücksetzen",
+    "resetDone": "Zurückgesetzt.",
+    "guideSetupTitle": "Aufbau & Ausrichtung",
+    "guideSetup": "Lege dein Smartphone auf ein Glas oder Stativ über das Papier. Tippe auf **Kamera**, um Blatt und Stift live zu sehen.",
+    "guideImageTitle": "Vorlage laden",
+    "guideImage": "Tippe auf **Bild** für ein eigenes Foto oder eine Übungsvorlage. Ziehen zum Verschieben, zwei Finger zum **Zoomen und Drehen**.",
+    "guideEdgeTitle": "Konturen-Linien",
+    "guideEdge": "Tippe auf **Linien**, um Konturen zu extrahieren und **Schwellenwert** sowie Linienstil direkt anzupassen. Skalierung, Drehung und Spiegelung findest du unter **Anpassen**.",
+    "guideLockTitle": "Sperren gegen Verrutschen",
+    "guideLock": "Tippe auf **Sperren**, damit beim Zeichnen nichts verrutscht. Halte **Halten für Papierblick** gedrückt, um dein Papier zu prüfen, oder entsperre wieder.",
+    "guidePrivacy": "Alles wird **100% lokal** berechnet. Keine Bilder werden hochgeladen.",
+    "errorBanner": "Ein Fehler ist aufgetreten. Einstellungen können zurückgesetzt werden.",
+    "errorReset": "Zurücksetzen",
+    "camFront": "Vorne",
+    "camRear": "Hinten",
+    "peek": "Halten für Papierblick",
+    "resetAllConfirm": "Erneut tippen zum Bestätigen"
+  },
+  "it": {
+    "name": "Italiano",
+    "appTitle": "Camera lucida",
+    "pastTitle": "Cronologia versioni",
+    "pastCurrent": "Versione attuale",
+    "pastHint": "Apri una versione fissa in una nuova scheda con impostazioni separate o scarica il file HTML. La versione attuale non cambia.",
+    "openPast": "Apri",
+    "savePast": "Scarica",
+    "pastAll": "Mostra tutte le versioni",
+    "pastLoading": "Caricamento…",
+    "pastEmpty": "Nessuna versione precedente disponibile.",
+    "pastUnavailable": "Controlla la connessione e riapri la cronologia.",
+    "language": "Lingua",
+    "auto": "Automatica",
+    "help": "Guida",
+    "close": "Chiudi",
+    "installApple": "In Safari tocca Condividi → Aggiungi alla schermata Home → Aggiungi.",
+    "installAndroid": "In Chrome, apri il menu ⋮, scegli Installa o Aggiungi a schermata Home e segui le istruzioni.",
+    "download": "Scarica HTML per l’uso offline",
+    "browserUpdates": "Il browser cerca aggiornamenti a ogni apertura.",
+    "updates": "Per aggiornare l’app installata, seleziona «Cerca e installa aggiornamenti». La nuova versione sarà attiva alla prossima apertura.",
+    "downloadHelp": "Salva la versione attuale come HTML offline senza aggiornare l’app installata. Scarica di nuovo il file dopo l’aggiornamento.",
+    "fixedVersion": "Il file HTML non si aggiorna da solo, nemmeno online. Scaricalo di nuovo per ottenere una versione più recente.",
+    "author": "TaiOne suona come Taiwan. Se questi piccoli strumenti ti piacciono, spero che ti facciano amare un po’ di più anche Taiwan.",
+    "feedback": "Segnala problema / suggerimento / idea",
+    "otherApps": "Altre app di TaiOne ↗",
+    "checkUpdate": "Cerca e installa aggiornamenti",
+    "checking": "Verifica in corso…",
+    "latest": "Hai già la versione più recente.",
+    "updated": "L’aggiornamento sarà applicato alla prossima apertura.",
+    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova.",
+    "shareApp": "Condividi strumento",
+    "linkCopied": "Link copiato.",
+    "shareFallback": "Copia l’indirizzo qui sotto:",
+    "camera": "Fotocamera",
+    "cameraOff": "Ferma camera",
+    "cameraActive": "Fotocamera posteriore attiva",
+    "cameraReady": "Anteprima carta · tocca Fotocamera",
+    "cameraErr": "Fotocamera non disponibile. Usa lo sfondo carta.",
+    "cameraHttp": "La fotocamera richiede HTTPS. Usa l’anteprima carta.",
+    "switchCam": "Cambia camera",
+    "image": "Immagine",
+    "pickImage": "Scegli foto locale",
+    "presetsTitle": "Studi geometrici",
+    "presetStillLife": "Natura morta (sfera e cubo)",
+    "presetVase": "Vaso botanico",
+    "presetArchway": "Arco in prospettiva",
+    "presetPortrait": "Griglia volto",
+    "presetGrid": "Griglia compositiva",
+    "edge": "Contorni",
+    "edgeOn": "Modalità contorni attiva",
+    "edgeOff": "Immagine originale",
+    "edgeThreshold": "Soglia contorni",
+    "inkMode": "Stile linea",
+    "inkDark": "Inchiostro scuro",
+    "inkLight": "Gesso chiaro",
+    "inkPaper": "Foglio bianco",
+    "adjust": "Regola",
+    "opacity": "Opacità",
+    "scale": "Scala",
+    "rotate": "Ruota",
+    "flipH": "Specchio orizzontale",
+    "resetView": "Ripristina vista",
+    "lock": "Blocca",
+    "unlock": "Bloccato · tocca per sbloccare",
+    "lockedToast": "Tela bloccata per ricalcare.",
+    "unlockedToast": "Tela sbloccata.",
+    "dropHint": "Rilascia qui l’immagine",
+    "imageErr": "Impossibile caricare l’immagine.",
+    "prefsTitle": "Preferenze",
+    "keepAwake": "Mantieni schermo acceso",
+    "guideGrid": "Mostra mirino centrale",
+    "paperTone": "Colore carta",
+    "paperLight": "Bianco",
+    "paperWarm": "Caldo",
+    "paperDark": "Carbone",
+    "resetAll": "Ripristina impostazioni",
+    "resetDone": "Impostazioni ripristinate.",
+    "guideSetupTitle": "Supporto e foglio",
+    "guideSetup": "Appoggia il telefono su un bicchiere o supporto sopra il foglio. Tocca **Fotocamera** per vedere carta e matita.",
+    "guideImageTitle": "Immagine guida",
+    "guideImage": "Tocca **Immagine** per caricare una foto o uno studio. Trascina e pizzica per **ingrandire e ruotare**.",
+    "guideEdgeTitle": "Contorni",
+    "guideEdge": "Tocca **Contorni** per estrarre le linee e regolare subito **soglia** e stile. Usa **Regola** per scala, rotazione e specchio.",
+    "guideLockTitle": "Blocca prima di disegnare",
+    "guideLock": "Tocca **Blocca** per fissare la guida mentre disegni. Tieni premuto **Tieni premuto per vedere** per controllare il foglio o sblocca.",
+    "guidePrivacy": "Tutto funziona **100% in locale**, senza caricamenti.",
+    "errorBanner": "Si è verificato un errore. Ripristina le impostazioni.",
+    "errorReset": "Ripristina",
+    "camFront": "Anteriore",
+    "camRear": "Posteriore",
+    "peek": "Tieni premuto per vedere",
+    "resetAllConfirm": "Tocca di nuovo per confermare"
+  },
+  "ru": {
+    "name": "Русский",
+    "appTitle": "Камера-люцида",
+    "pastTitle": "История версий",
+    "pastCurrent": "Текущая версия",
+    "pastHint": "Откройте версию без автообновлений в новой вкладке с отдельными настройками или скачайте HTML-файл. Текущая версия не изменится.",
+    "openPast": "Открыть",
+    "savePast": "Скачать",
+    "pastAll": "Все версии",
+    "pastLoading": "Загрузка…",
+    "pastEmpty": "Нет доступных предыдущих версий.",
+    "pastUnavailable": "Проверьте подключение и снова откройте историю версий.",
+    "language": "Язык",
+    "auto": "Автоматически",
+    "help": "Справка",
+    "close": "Закрыть",
+    "installApple": "В Safari нажмите «Поделиться» → «На экран Домой» → «Добавить».",
+    "installAndroid": "В Chrome откройте меню ⋮, выберите «Установить» или «Добавить на главный экран» и следуйте инструкциям.",
+    "download": "Скачать HTML для работы офлайн",
+    "browserUpdates": "При каждом открытии браузер проверяет обновления.",
+    "updates": "Чтобы обновить установленное приложение, нажмите «Проверить и установить обновления». Новая версия откроется при следующем запуске.",
+    "downloadHelp": "Сохраните текущую версию в автономный HTML-файл. Скачивание не обновляет установленное приложение. После обновления скачайте файл снова.",
+    "fixedVersion": "HTML-файл не обновляется автоматически даже при подключении к интернету. Чтобы получить новую версию, скачайте файл ещё раз.",
+    "author": "TaiOne созвучно слову «Тайвань». Надеюсь, если вам понравятся эти маленькие инструменты, Тайвань тоже станет вам чуточку ближе.",
+    "feedback": "Сообщить о проблеме / идея / пожелание",
+    "otherApps": "Другие приложения TaiOne ↗",
+    "checkUpdate": "Проверить и установить обновления",
+    "checking": "Проверка…",
+    "latest": "У вас последняя версия.",
+    "updated": "Новая версия будет доступна при следующем запуске.",
+    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку.",
+    "shareApp": "Поделиться",
+    "linkCopied": "Ссылка скопирована.",
+    "shareFallback": "Скопируйте адрес вручную:",
+    "camera": "Камера",
+    "cameraOff": "Стоп камера",
+    "cameraActive": "Задняя камера активна",
+    "cameraReady": "Режим бумаги · нажмите «Камера»",
+    "cameraErr": "Камера недоступна. Доступен фон бумаги.",
+    "cameraHttp": "Камера требует HTTPS. Используйте режим бумаги.",
+    "switchCam": "Сменить камеру",
+    "image": "Фото",
+    "pickImage": "Выбрать фото локально",
+    "presetsTitle": "Учебные образцы",
+    "presetStillLife": "Натюрморт (шар и куб)",
+    "presetVase": "Ваза с веткой",
+    "presetArchway": "Арка в перспективе",
+    "presetPortrait": "Пропорции головы",
+    "presetGrid": "Сетка композиции",
+    "edge": "Контур",
+    "edgeOn": "Режим контура включён",
+    "edgeOff": "Исходное изображение",
+    "edgeThreshold": "Порог линий",
+    "inkMode": "Стиль линий",
+    "inkDark": "Тёмная тушь",
+    "inkLight": "Светлый мел",
+    "inkPaper": "Белый лист",
+    "adjust": "Настройки",
+    "opacity": "Прозрачность",
+    "scale": "Масштаб",
+    "rotate": "Поворот",
+    "flipH": "Отразить по горизонтали",
+    "resetView": "Сбросить вид",
+    "lock": "Блок",
+    "unlock": "Заблокировано · нажать",
+    "lockedToast": "Холст заблокирован для обводки.",
+    "unlockedToast": "Блокировка снята.",
+    "dropHint": "Отпустите файл для загрузки",
+    "imageErr": "Не удалось открыть изображение.",
+    "prefsTitle": "Параметры",
+    "keepAwake": "Не гасить экран",
+    "guideGrid": "Перекрестие по центру",
+    "paperTone": "Тон бумаги",
+    "paperLight": "Белый",
+    "paperWarm": "Тёплый",
+    "paperDark": "Тёмный",
+    "resetAll": "Сбросить всё",
+    "resetDone": "Сброшено.",
+    "guideSetupTitle": "Установка",
+    "guideSetup": "Поставьте телефон на стакан или штатив над листом. Нажмите **Камера**, чтобы видеть бумагу и карандаш.",
+    "guideImageTitle": "Образец",
+    "guideImage": "Нажмите **Фото**, чтобы выбрать снимок или геометрический образец. Жестами **масштабируйте и поворачивайте**.",
+    "guideEdgeTitle": "Выделение контуров",
+    "guideEdge": "Нажмите **Контур**, чтобы выделить линии и сразу настроить **порог** и стиль. Масштаб, поворот и зеркало — в **Настройках**.",
+    "guideLockTitle": "Блокировка",
+    "guideLock": "Нажмите **Блок**, чтобы не сдвинуть картинку. Удерживайте **Удерживайте для просмотра**, чтобы проверить бумагу, или разблокируйте.",
+    "guidePrivacy": "Всё обрабатывается **100% локально**, без отправки в сеть.",
+    "errorBanner": "Произошла ошибка. Можно сбросить настройки.",
+    "errorReset": "Сбросить",
+    "camFront": "Фронтальная",
+    "camRear": "Основная",
+    "peek": "Удерживайте для просмотра",
+    "resetAllConfirm": "Нажмите ещё раз для подтверждения"
+  },
+  "tr": {
+    "name": "Türkçe",
+    "appTitle": "Optik Çizim Aynası",
+    "pastTitle": "Sürüm geçmişi",
+    "pastCurrent": "Geçerli sürüm",
+    "pastHint": "Ayarları ayrı tutulan sabit bir sürümü yeni sekmede açın veya HTML dosyasını indirin. Geçerli sürüm değişmez.",
+    "openPast": "Aç",
+    "savePast": "İndir",
+    "pastAll": "Tüm sürümleri göster",
+    "pastLoading": "Yükleniyor…",
+    "pastEmpty": "Önceki sürüm yok.",
+    "pastUnavailable": "Bağlantıyı kontrol edip sürüm geçmişini yeniden açın.",
+    "language": "Dil",
+    "auto": "Otomatik",
+    "help": "Yardım",
+    "close": "Kapat",
+    "installApple": "Safari’de Paylaş → Ana Ekrana Ekle → Ekle seçeneklerine dokunun.",
+    "installAndroid": "Chrome’da ⋮ menüsünü açın, Yükle veya Ana ekrana ekle seçeneğine dokunun ve talimatları izleyin.",
+    "download": "Çevrimdışı HTML dosyasını indir",
+    "browserUpdates": "Tarayıcı her açılışta güncellemeleri denetler.",
+    "updates": "Yüklü uygulamayı güncellemek için “Güncellemeleri denetle ve yükle” seçeneğine dokunun. Yeni sürüm bir sonraki açılışta etkinleşir.",
+    "downloadHelp": "Geçerli sürümü çevrimdışı HTML olarak kaydeder. Yüklü uygulama güncellenmez. Güncellemeden sonra dosyayı yeniden indirin.",
+    "fixedVersion": "HTML dosyası internete bağlıyken bile otomatik olarak güncellenmez. Yeni sürüm için dosyayı yeniden indirin.",
+    "author": "TaiOne, Tayvan gibi okunuyor. Umarım bu küçük araçları beğenir ve Tayvan’ı da biraz daha seversiniz.",
+    "feedback": "Sorun bildir / öneri / yeni uygulama isteği",
+    "otherApps": "TaiOne’ın diğer uygulamaları ↗",
+    "checkUpdate": "Güncellemeleri denetle ve yükle",
+    "checking": "Kontrol ediliyor…",
+    "latest": "Sürüm güncel.",
+    "updated": "Güncelleme bir sonraki açılışta uygulanacak.",
+    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin.",
+    "shareApp": "Aracı paylaş",
+    "linkCopied": "Bağlantı kopyalandı.",
+    "shareFallback": "Adresi elle kopyalayın:",
+    "camera": "Kamera",
+    "cameraOff": "Kamerayı kapat",
+    "cameraActive": "Arka kamera açık",
+    "cameraReady": "Kağıt önizleme · canlı için Kamera",
+    "cameraErr": "Kamera açılamadı. Kağıt arka planında çalışabilirsiniz.",
+    "cameraHttp": "Kamera HTTPS gerektirir. Kağıt önizlemeyi kullanın.",
+    "switchCam": "Kamera değiştir",
+    "image": "Görsel",
+    "pickImage": "Yerel fotoğraf seç",
+    "presetsTitle": "Alıştırma çizimleri",
+    "presetStillLife": "Natürmort (küre ve küp)",
+    "presetVase": "Botanik vazo",
+    "presetArchway": "Perspektif kemer",
+    "presetPortrait": "Baş oran ızgarası",
+    "presetGrid": "Kompozisyon ızgarası",
+    "edge": "Çizgi",
+    "edgeOn": "Çizgi modu açık",
+    "edgeOff": "Asıl görsel",
+    "edgeThreshold": "Kenar eşiği",
+    "inkMode": "Çizgi stili",
+    "inkDark": "Koyu mürekkep",
+    "inkLight": "Açık tebeşir",
+    "inkPaper": "Beyaz kağıt",
+    "adjust": "Ayarla",
+    "opacity": "Saydamlık",
+    "scale": "Ölçek",
+    "rotate": "Döndür",
+    "flipH": "Yatay çevir",
+    "resetView": "Konumu sıfırla",
+    "lock": "Kilitle",
+    "unlock": "Kilitli · açmak için dokun",
+    "lockedToast": "Tuval çizim için kilitlendi.",
+    "unlockedToast": "Kilit açıldı.",
+    "dropHint": "Görseli bırakarak aç",
+    "imageErr": "Görsel yüklenemedi.",
+    "prefsTitle": "Tercihler",
+    "keepAwake": "Ekranı açık tut",
+    "guideGrid": "Orta artı işareti",
+    "paperTone": "Kağıt rengi",
+    "paperLight": "Beyaz",
+    "paperWarm": "Sıcak",
+    "paperDark": "Kömür",
+    "resetAll": "Tümünü sıfırla",
+    "resetDone": "Sıfırlandı.",
+    "guideSetupTitle": "Kurulum",
+    "guideSetup": "Telefonu kağıdın üstünde bir bardak veya standa koyun. Gerçek kağıdı görmek için **Kamera** düğmesine dokunun.",
+    "guideImageTitle": "Referans görsel",
+    "guideImage": "Fotoğraf veya alıştırma için **Görsel**’i açın. Sürükleyip iki parmakla **büyütüp döndürün**.",
+    "guideEdgeTitle": "Çizgi konturları",
+    "guideEdge": "Konturları çıkarmak için **Çizgi**’ye dokunun ve **eşik** ile stili hemen ayarlayın. Ölçek, döndürme ve ayna için **Ayarla**’yı açın.",
+    "guideLockTitle": "Kilitleme",
+    "guideLock": "Çizerken kaymaması için **Kilitle**’ye dokunun. Kâğıdı görmek için basılı tutun veya köşeden kilidi açın.",
+    "guidePrivacy": "Tüm işlem **%100 yereldir**, hiçbir görüntü yüklenmez.",
+    "errorBanner": "Bir hata oluştu. Ayarları sıfırlayabilirsiniz.",
+    "errorReset": "Sıfırla",
+    "camFront": "Ön",
+    "camRear": "Arka",
+    "peek": "Kâğıdı görmek için basılı tut",
+    "resetAllConfirm": "Onaylamak için tekrar dokun"
+  },
+  "ar": {
+    "name": "العربية",
+    "appTitle": "الكاميرا الواضحة",
+    "pastTitle": "سجل الإصدارات",
+    "pastCurrent": "الإصدار الحالي",
+    "pastHint": "افتح إصدارًا ثابتًا بإعدادات مستقلة في علامة تبويب جديدة أو نزّل ملف HTML. لن يتغير الإصدار الحالي.",
+    "openPast": "فتح",
+    "savePast": "تنزيل",
+    "pastAll": "عرض كل الإصدارات",
+    "pastLoading": "جارٍ التحميل…",
+    "pastEmpty": "لا توجد إصدارات سابقة متاحة.",
+    "pastUnavailable": "تحقق من الاتصال بالإنترنت وافتح سجل الإصدارات مجددًا.",
+    "language": "اللغة",
+    "auto": "تلقائي",
+    "help": "المساعدة",
+    "close": "إغلاق",
+    "installApple": "في Safari اختر مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.",
+    "installAndroid": "في Chrome، افتح قائمة ⋮ واختر «تثبيت» أو «إضافة إلى الشاشة الرئيسية»، ثم اتبع التعليمات.",
+    "download": "تنزيل ملف HTML للعمل دون اتصال",
+    "browserUpdates": "يتحقق المتصفح من التحديثات عند كل فتح.",
+    "updates": "لتحديث التطبيق المثبّت، اختر «التحقق من التحديثات وتثبيتها». يسري التحديث عند فتح التطبيق مجددًا.",
+    "downloadHelp": "احفظ الإصدار الحالي كملف HTML للاستخدام دون اتصال. لا يؤدي التنزيل إلى تحديث التطبيق المثبّت. نزّل الملف مجددًا بعد التحديث.",
+    "fixedVersion": "لا يتحدّث ملف HTML تلقائيًا حتى عند الاتصال بالإنترنت. نزّله مرة أخرى للحصول على إصدار أحدث.",
+    "author": "يُشبه نطق TaiOne اسم تايوان. إذا أعجبتك هذه الأدوات الصغيرة، فأتمنى أن تحبّ تايوان أكثر قليلًا أيضًا.",
+    "feedback": "الإبلاغ عن مشكلة / اقتراح / أمنية",
+    "otherApps": "تطبيقات أخرى من TaiOne ↗",
+    "checkUpdate": "التحقق من التحديثات وتثبيتها",
+    "checking": "جارٍ التحقّق…",
+    "latest": "لديك أحدث إصدار.",
+    "updated": "سيُطبَّق التحديث عند فتح التطبيق في المرة القادمة.",
+    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا.",
+    "shareApp": "مشاركة الأداة",
+    "linkCopied": "تم نسخ الرابط.",
+    "shareFallback": "انسخ العنوان أدناه يدويًا:",
+    "camera": "الكاميرا",
+    "cameraOff": "إيقاف الكاميرا",
+    "cameraActive": "الكاميرا الخلفية تعمل",
+    "cameraReady": "معاينة الورق · اضغط الكاميرا للتتبع المباشر",
+    "cameraErr": "الكاميرا غير متاحة. يمكنك التدرب على خلفية الورق.",
+    "cameraHttp": "تتطلب الكاميرا HTTPS. استخدم معاينة الورق.",
+    "switchCam": "تبديل الكاميرا",
+    "image": "الصورة",
+    "pickImage": "اختيار صورة محلية",
+    "presetsTitle": "نماذج تدريبية",
+    "presetStillLife": "طبيعة صامتة (كرة ومكعب)",
+    "presetVase": "مزهرية ونبات",
+    "presetArchway": "قوس منظوري",
+    "presetPortrait": "نسب الرأس",
+    "presetGrid": "شبكة التكوين",
+    "edge": "الخطوط",
+    "edgeOn": "وضع الخطوط مفعّل",
+    "edgeOff": "الصورة الأصلية",
+    "edgeThreshold": "عتبة الحواف",
+    "inkMode": "نمط الخط",
+    "inkDark": "حبر داكن",
+    "inkLight": "طباشير فاتح",
+    "inkPaper": "ورقة بيضاء",
+    "adjust": "ضبط",
+    "opacity": "الشفافية",
+    "scale": "التكبير",
+    "rotate": "التدوير",
+    "flipH": "عكس أفقي",
+    "resetView": "إعادة الضبط",
+    "lock": "قفل",
+    "unlock": "مقفول · اضغط للفتح",
+    "lockedToast": "تم قفل اللوحة لتتبع ثابت.",
+    "unlockedToast": "تم فك القفل.",
+    "dropHint": "أفلت الصورة لتحميلها محليًا",
+    "imageErr": "تعذّر تحميل ملف الصورة.",
+    "prefsTitle": "التفضيلات",
+    "keepAwake": "إبقاء الشاشة مضاءة",
+    "guideGrid": "إظهار علامة المنتصف",
+    "paperTone": "لون الورق",
+    "paperLight": "أبيض",
+    "paperWarm": "دافئ",
+    "paperDark": "داكن",
+    "resetAll": "إعادة ضبط الكل",
+    "resetDone": "تمت إعادة الضبط.",
+    "guideSetupTitle": "التثبيت والتصوير",
+    "guideSetup": "ضع الهاتف فوق كوب أو حامل مقابل الورق. اضغط **الكاميرا** لرؤية الورقة والقلم مباشرة.",
+    "guideImageTitle": "صورة المرجع",
+    "guideImage": "اضغط **الصورة** لاختيار ملف أو نموذج هندسي. اسحب للتحريك واستخدم إصبعين **للتكبير والتدوير**.",
+    "guideEdgeTitle": "استخراج الخطوط",
+    "guideEdge": "اضغط **الخطوط** لاستخراج الحواف وضبط **عتبة الحواف** واللون مباشرة. استخدم **ضبط** للحجم والتدوير والانعكاس.",
+    "guideLockTitle": "القفل قبل الرسم",
+    "guideLock": "اضغط **قفل** لتثبيت الصورة أثناء الرسم. اضغط مطولاً لرؤية الورق تحتها أو اضغط لإلغاء القفل.",
+    "guidePrivacy": "تعمل المعالجة **محليًا 100%** دون رفع أي صورة.",
+    "errorBanner": "حدث خطأ غير متوقع. يمكنك إعادة ضبط الإعدادات.",
+    "errorReset": "إعادة ضبط",
+    "camFront": "أمامية",
+    "camRear": "خلفية",
+    "peek": "اضغط مطولاً لرؤية الورق",
+    "resetAllConfirm": "اضغط مرة أخرى للتأكيد"
+  },
+  "hi": {
+    "name": "हिन्दी",
+    "appTitle": "ऑप्टिकल ट्रेसिंग दर्पण",
+    "pastTitle": "संस्करण इतिहास",
+    "pastCurrent": "मौजूदा संस्करण",
+    "pastHint": "अलग सेटिंग वाला पुराना संस्करण नए टैब में खोलें या HTML फ़ाइल डाउनलोड करें। यह अपने आप अपडेट नहीं होगा और मौजूदा संस्करण नहीं बदलेगा।",
+    "openPast": "खोलें",
+    "savePast": "डाउनलोड करें",
+    "pastAll": "सभी संस्करण दिखाएँ",
+    "pastLoading": "लोड हो रहा है…",
+    "pastEmpty": "कोई पुराना संस्करण उपलब्ध नहीं है।",
+    "pastUnavailable": "इंटरनेट कनेक्शन जाँचें और इतिहास फिर से खोलें।",
+    "language": "भाषा",
+    "auto": "स्वचालित",
+    "help": "सहायता",
+    "close": "बंद करें",
+    "installApple": "Safari में शेयर करें → होम स्क्रीन पर जोड़ें → जोड़ें पर टैप करें।",
+    "installAndroid": "Chrome में ⋮ मेन्यू खोलें, इंस्टॉल करें या होम स्क्रीन पर जोड़ें चुनें और निर्देशों का पालन करें।",
+    "download": "ऑफ़लाइन इस्तेमाल के लिए HTML डाउनलोड करें",
+    "browserUpdates": "ब्राउज़र हर बार खोलने पर अपडेट जाँचता है।",
+    "updates": "इंस्टॉल किए गए ऐप को अपडेट करने के लिए “अपडेट देखें और इंस्टॉल करें” चुनें। अगली बार खोलने पर नया संस्करण चलेगा।",
+    "downloadHelp": "मौजूदा संस्करण को ऑफ़लाइन HTML फ़ाइल में सहेजें। डाउनलोड से इंस्टॉल किया गया ऐप अपडेट नहीं होगा। अपडेट के बाद फ़ाइल फिर डाउनलोड करें।",
+    "fixedVersion": "इंटरनेट से जुड़े होने पर भी HTML फ़ाइल अपने आप अपडेट नहीं होती। नए संस्करण के लिए इसे दोबारा डाउनलोड करें।",
+    "author": "TaiOne सुनने में ताइवान जैसा लगता है। उम्मीद है कि अगर आपको ये छोटे-छोटे टूल पसंद आएँ, तो ताइवान भी थोड़ा और प्यारा लगेगा।",
+    "feedback": "समस्या रिपोर्ट / सुझाव / नए ऐप का अनुरोध",
+    "otherApps": "TaiOne के अन्य ऐप देखें ↗",
+    "checkUpdate": "अपडेट देखें और इंस्टॉल करें",
+    "checking": "जाँच जारी है…",
+    "latest": "आपके पास नवीनतम संस्करण है।",
+    "updated": "अगली बार ऐप खोलने पर नया संस्करण लागू होगा।",
+    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।",
+    "shareApp": "यह टूल साझा करें",
+    "linkCopied": "लिंक कॉपी किया गया।",
+    "shareFallback": "नीचे दिया पता कॉपी करें:",
+    "camera": "कैमरा",
+    "cameraOff": "कैमरा बंद",
+    "cameraActive": "पीछे का कैमरा चालू",
+    "cameraReady": "कागज़ पूर्वावलोकन · लाइव के लिए कैमरा",
+    "cameraErr": "कैमरा उपलब्ध नहीं है। कागज़ पृष्ठभूमि पर अभ्यास करें।",
+    "cameraHttp": "कैमरे के लिए HTTPS ज़रूरी है। कागज़ पूर्वावलोकन उपयोग करें।",
+    "switchCam": "कैमरा बदलें",
+    "image": "छवि",
+    "pickImage": "स्थानीय फ़ोटो चुनें",
+    "presetsTitle": "अभ्यास चित्र",
+    "presetStillLife": "स्थिर चित्र (गोला व घन)",
+    "presetVase": "फूलदान और पत्तियाँ",
+    "presetArchway": "परिप्रेक्ष्य मेहराब",
+    "presetPortrait": "सिर अनुपात ग्रिड",
+    "presetGrid": "रचना ग्रिड",
+    "edge": "रेखाचित्र",
+    "edgeOn": "रेखा मोड चालू",
+    "edgeOff": "मूल छवि",
+    "edgeThreshold": "किनारा सीमा",
+    "inkMode": "रेखा शैली",
+    "inkDark": "गहरी स्याही",
+    "inkLight": "हल्का चॉक",
+    "inkPaper": "सफ़ेद कागज़",
+    "adjust": "समायोजन",
+    "opacity": "पारदर्शिता",
+    "scale": "आकार",
+    "rotate": "घुमाएँ",
+    "flipH": "क्षैतिज दर्पण",
+    "resetView": "स्थिति रीसेट",
+    "lock": "लॉक",
+    "unlock": "लॉक है · खोलने हेतु दबाएँ",
+    "lockedToast": "सटीक ट्रेसिंग के लिए लॉक किया गया।",
+    "unlockedToast": "लॉक खोला गया।",
+    "dropHint": "स्थानीय लोड हेतु छवि छोड़ें",
+    "imageErr": "छवि लोड नहीं हो सकी।",
+    "prefsTitle": "प्राथमिकताएँ",
+    "keepAwake": "स्क्रीन चालू रखें",
+    "guideGrid": "मध्य क्रॉसहेयर दिखाएँ",
+    "paperTone": "कागज़ रंग",
+    "paperLight": "सफ़ेद",
+    "paperWarm": "गर्म",
+    "paperDark": "गहरा",
+    "resetAll": "सब रीसेट करें",
+    "resetDone": "सेटिंग्स रीसेट हुईं।",
+    "guideSetupTitle": "फ़ोन सेटअप",
+    "guideSetup": "फ़ोन को कप या स्टैंड पर कागज़ के ऊपर रखें। असली कागज़ देखने हेतु **कैमरा** दबाएँ।",
+    "guideImageTitle": "संदर्भ छवि",
+    "guideImage": "**छवि** से फ़ोटो या अभ्यास चित्र चुनें। खींचकर खिसकाएँ और दो उंगलियों से **ज़ूम व घुमाएँ**।",
+    "guideEdgeTitle": "रेखाचित्र किनारा",
+    "guideEdge": "किनारे निकालने के लिए **रेखाचित्र** दबाएँ और **सीमा** व रंग तुरंत बदलें। आकार, घुमाव और दर्पण के लिए **समायोजन** खोलें।",
+    "guideLockTitle": "बनाने से पहले लॉक",
+    "guideLock": "चित्र बनाते समय हिलने से रोकने हेतु **लॉक** दबाएँ। नीचे का कागज़ देखने के लिए दबाए रखें या अनलॉक करें।",
+    "guidePrivacy": "सब कुछ **100% स्थानीय** चलता है, कोई छवि अपलोड नहीं होती।",
+    "errorBanner": "कोई त्रुटि आई। सेटिंग्स रीसेट करें।",
+    "errorReset": "रीसेट करें",
+    "camFront": "सामने",
+    "camRear": "पीछे",
+    "peek": "कागज़ देखने को दबाए रखें",
+    "resetAllConfirm": "पुष्टि के लिए फिर दबाएँ"
+  },
+  "bn": {
+    "name": "বাংলা",
+    "appTitle": "অপটিক্যাল ট্রেসিং আয়না",
+    "pastTitle": "সংস্করণের ইতিহাস",
+    "pastCurrent": "বর্তমান সংস্করণ",
+    "pastHint": "আলাদা সেটিংসসহ পুরোনো সংস্করণ নতুন ট্যাবে খুলুন বা HTML ফাইল ডাউনলোড করুন। এটি নিজে থেকে আপডেট হবে না এবং বর্তমান সংস্করণ বদলাবে না।",
+    "openPast": "খুলুন",
+    "savePast": "ডাউনলোড",
+    "pastAll": "সব সংস্করণ দেখুন",
+    "pastLoading": "লোড হচ্ছে…",
+    "pastEmpty": "কোনো পুরোনো সংস্করণ নেই।",
+    "pastUnavailable": "ইন্টারনেট সংযোগ দেখে আবার ইতিহাস খুলুন।",
+    "language": "ভাষা",
+    "auto": "স্বয়ংক্রিয়",
+    "help": "সহায়তা",
+    "close": "বন্ধ করুন",
+    "installApple": "Safari-তে শেয়ার → হোম স্ক্রিনে যোগ করুন → যোগ করুন চাপুন।",
+    "installAndroid": "Chrome-এ ⋮ মেনু খুলুন, ইনস্টল করুন বা হোম স্ক্রিনে যোগ করুন বেছে নিন এবং নির্দেশনা অনুসরণ করুন।",
+    "download": "অফলাইনে ব্যবহারের জন্য HTML ডাউনলোড করুন",
+    "browserUpdates": "ব্রাউজার প্রতিবার খোলার সময় আপডেট খোঁজে।",
+    "updates": "ইনস্টল করা অ্যাপ আপডেট করতে “আপডেট খুঁজুন ও ইনস্টল করুন” বেছে নিন। পরের বার খুললে নতুন সংস্করণ চালু হবে।",
+    "downloadHelp": "বর্তমান সংস্করণ অফলাইন HTML ফাইল হিসেবে রাখুন। ডাউনলোড করলে ইনস্টল করা অ্যাপ আপডেট হয় না। আপডেটের পর আবার ডাউনলোড করুন।",
+    "fixedVersion": "ইন্টারনেট সংযোগ থাকলেও HTML ফাইল নিজে থেকে আপডেট হয় না। নতুন সংস্করণের জন্য আবার ডাউনলোড করুন।",
+    "author": "TaiOne নামটি শুনতে তাইওয়ানের মতো। আশা করি এই ছোট ছোট টুলগুলো আপনার ভালো লাগলে তাইওয়ানকেও আরেকটু বেশি ভালো লাগবে।",
+    "feedback": "সমস্যা জানান / পরামর্শ / নতুন অ্যাপের অনুরোধ",
+    "otherApps": "TaiOne-এর আরও অ্যাপ দেখুন ↗",
+    "checkUpdate": "আপডেট খুঁজুন ও ইনস্টল করুন",
+    "checking": "যাচাই চলছে…",
+    "latest": "আপনার কাছে সর্বশেষ সংস্করণ আছে।",
+    "updated": "পরের বার অ্যাপ খুললে নতুন সংস্করণ চালু হবে।",
+    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।",
+    "shareApp": "টুলটি শেয়ার করুন",
+    "linkCopied": "লিংক কপি হয়েছে।",
+    "shareFallback": "নিচের ঠিকানাটি কপি করুন:",
+    "camera": "ক্যামেরা",
+    "cameraOff": "ক্যামেরা বন্ধ",
+    "cameraActive": "পেছনের ক্যামেরা চালু",
+    "cameraReady": "কাগজ প্রিভিউ · লাইভের জন্য ক্যামেরা",
+    "cameraErr": "ক্যামেরা চালু হয়নি। কাগজ পটভূমিতে অনুশীলন করুন।",
+    "cameraHttp": "ক্যামেরার জন্য HTTPS প্রয়োজন। কাগজ প্রিভিউ ব্যবহার করুন।",
+    "switchCam": "ক্যামেরা বদলান",
+    "image": "ছবি",
+    "pickImage": "স্থানীয় ছবি বেছে নিন",
+    "presetsTitle": "অনুশীলন চিত্র",
+    "presetStillLife": "স্থির বস্তু (গোলক ও ঘনক)",
+    "presetVase": "ফুলদানি ও পাতা",
+    "presetArchway": "খিলান পরিপ্রেক্ষিত",
+    "presetPortrait": "মাথার অনুপাত গ্রিড",
+    "presetGrid": "রচনা গ্রিড",
+    "edge": "রেখা",
+    "edgeOn": "রেখা মোড চালু",
+    "edgeOff": "মূল ছবি",
+    "edgeThreshold": "রেখার সীমা",
+    "inkMode": "রেখার ধরন",
+    "inkDark": "গাঢ় কালি",
+    "inkLight": "হালকা চক",
+    "inkPaper": "সাদা কাগজ",
+    "adjust": "সামঞ্জস্য",
+    "opacity": "স্বচ্ছতা",
+    "scale": "আকার",
+    "rotate": "ঘোরান",
+    "flipH": "আড়াআড়ি উল্টান",
+    "resetView": "অবস্থান রিসেট",
+    "lock": "লক",
+    "unlock": "লক করা · খুলতে ট্যাপ করুন",
+    "lockedToast": "আঁকার সুবিধায় লক করা হয়েছে।",
+    "unlockedToast": "লক খোলা হয়েছে।",
+    "dropHint": "লোড করতে ছবি ছাড়ুন",
+    "imageErr": "ছবিটি লোড করা যায়নি।",
+    "prefsTitle": "পছন্দসমূহ",
+    "keepAwake": "স্ক্রিন চালু রাখুন",
+    "guideGrid": "কেন্দ্রের ক্রসহেয়ার",
+    "paperTone": "কাগজের রঙ",
+    "paperLight": "সাদা",
+    "paperWarm": "উষ্ণ",
+    "paperDark": "গাঢ়",
+    "resetAll": "সব রিসেট করুন",
+    "resetDone": "রিসেট হয়েছে।",
+    "guideSetupTitle": "ফোন স্থাপন",
+    "guideSetup": "কাগজের ওপর কাপ বা স্ট্যান্ডে ফোন রাখুন। আসল কাগজ দেখতে **ক্যামেরা** চাপুন।",
+    "guideImageTitle": "রেফারেন্স ছবি",
+    "guideImage": "**ছবি** থেকে ফটো বা অনুশীলন চিত্র খুলুন। টেনে সরান এবং দুই আঙুলে **জুম ও ঘোরান**।",
+    "guideEdgeTitle": "রেখা রূপরেখা",
+    "guideEdge": "রেখা বের করতে **রেখা** চাপুন এবং **সীমা** ও রঙ সাথে সাথে বদলান। আকার, ঘোরানো ও প্রতিফলনের জন্য **সামঞ্জস্য** খুলুন।",
+    "guideLockTitle": "আঁকার আগে লক",
+    "guideLock": "আঁকার সময় সরে যাওয়া আটকাতে **লক** চাপুন। নিচের কাগজ দেখতে চেপে ধরুন বা আনলক করুন।",
+    "guidePrivacy": "সব কাজ **১০০% ডিভাইসেই** হয়, কিছু আপলোড হয় না।",
+    "errorBanner": "একটি ত্রুটি ঘটেছে। রিসেট করে ঠিক করুন।",
+    "errorReset": "রিসেট করুন",
+    "camFront": "সামনে",
+    "camRear": "পিছনে",
+    "peek": "কাগজ দেখতে চেপে ধরুন",
+    "resetAllConfirm": "নিশ্চিত করতে আবার চাপুন"
+  },
+  "id": {
+    "name": "Bahasa Indonesia",
+    "appTitle": "Cermin Lukis Optik",
+    "pastTitle": "Riwayat versi",
+    "pastCurrent": "Versi saat ini",
+    "pastHint": "Buka versi tetap di tab baru dengan pengaturan terpisah atau unduh file HTML. Versi saat ini tidak berubah.",
+    "openPast": "Buka",
+    "savePast": "Unduh",
+    "pastAll": "Tampilkan semua versi",
+    "pastLoading": "Memuat…",
+    "pastEmpty": "Belum ada versi sebelumnya.",
+    "pastUnavailable": "Periksa koneksi internet dan buka kembali riwayat versi.",
+    "language": "Bahasa",
+    "auto": "Otomatis",
+    "help": "Bantuan",
+    "close": "Tutup",
+    "installApple": "Di Safari, ketuk Bagikan → Tambah ke Layar Utama → Tambah.",
+    "installAndroid": "Di Chrome, buka menu ⋮, pilih Instal atau Tambahkan ke layar utama, lalu ikuti petunjuknya.",
+    "download": "Unduh HTML untuk penggunaan offline",
+    "browserUpdates": "Browser memeriksa pembaruan setiap kali dibuka.",
+    "updates": "Untuk memperbarui aplikasi terinstal, pilih “Periksa dan instal pembaruan”. Versi baru berlaku saat aplikasi dibuka kembali.",
+    "downloadHelp": "Simpan versi saat ini sebagai HTML luring. Unduhan tidak memperbarui aplikasi terinstal. Unduh kembali setelah memperbarui aplikasi.",
+    "fixedVersion": "File HTML tidak diperbarui otomatis meskipun terhubung ke internet. Unduh lagi untuk mendapatkan versi yang lebih baru.",
+    "author": "TaiOne terdengar seperti Taiwan. Jika Anda menyukai alat-alat kecil ini, semoga Anda juga makin menyukai Taiwan.",
+    "feedback": "Laporkan masalah / saran / ide aplikasi",
+    "otherApps": "Lihat aplikasi TaiOne lainnya ↗",
+    "checkUpdate": "Periksa dan instal pembaruan",
+    "checking": "Memeriksa…",
+    "latest": "Versi sudah terbaru.",
+    "updated": "Pembaruan akan diterapkan saat aplikasi dibuka kembali.",
+    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi.",
+    "shareApp": "Bagikan alat ini",
+    "linkCopied": "Tautan disalin.",
+    "shareFallback": "Salin alamat berikut:",
+    "camera": "Kamera",
+    "cameraOff": "Matikan kamera",
+    "cameraActive": "Kamera belakang aktif",
+    "cameraReady": "Pratinjau kertas · ketuk Kamera untuk menjiplak",
+    "cameraErr": "Kamera tidak tersedia. Tetap dapat berlatih di latar kertas.",
+    "cameraHttp": "Kamera memerlukan HTTPS. Gunakan pratinjau kertas.",
+    "switchCam": "Ganti kamera",
+    "image": "Gambar",
+    "pickImage": "Pilih foto lokal",
+    "presetsTitle": "Latihan geometri",
+    "presetStillLife": "Benda mati (bola & kubus)",
+    "presetVase": "Vas botani",
+    "presetArchway": "Lengkungan perspektif",
+    "presetPortrait": "Garis proporsi wajah",
+    "presetGrid": "Kisi komposisi",
+    "edge": "Garis",
+    "edgeOn": "Mode garis aktif",
+    "edgeOff": "Gambar asli",
+    "edgeThreshold": "Ambang tepi",
+    "inkMode": "Gaya garis",
+    "inkDark": "Tinta gelap",
+    "inkLight": "Kapur terang",
+    "inkPaper": "Kertas putih",
+    "adjust": "Atur",
+    "opacity": "Transparansi",
+    "scale": "Skala",
+    "rotate": "Putar",
+    "flipH": "Balik mendatar",
+    "resetView": "Atur ulang posisi",
+    "lock": "Kunci",
+    "unlock": "Terkunci · ketuk untuk buka",
+    "lockedToast": "Kanvas dikunci agar stabil.",
+    "unlockedToast": "Kunci dibuka.",
+    "dropHint": "Lepaskan gambar untuk memuat",
+    "imageErr": "Tidak dapat memuat gambar.",
+    "prefsTitle": "Preferensi",
+    "keepAwake": "Layar tetap menyala",
+    "guideGrid": "Tampilkan titik tengah",
+    "paperTone": "Warna kertas",
+    "paperLight": "Putih",
+    "paperWarm": "Hangat",
+    "paperDark": "Arang",
+    "resetAll": "Atur ulang semua",
+    "resetDone": "Pengaturan direset.",
+    "guideSetupTitle": "Pasang ponsel",
+    "guideSetup": "Letakkan ponsel di atas gelas atau penyangga menghadap kertas. Ketuk **Kamera** untuk melihat kertas asli.",
+    "guideImageTitle": "Gambar referensi",
+    "guideImage": "Ketuk **Gambar** untuk memilih foto atau contoh. Seret untuk geser, cubit dua jari untuk **skala & putar**.",
+    "guideEdgeTitle": "Garis kontur",
+    "guideEdge": "Ketuk **Garis** untuk mengekstrak kontur dan atur **ambang** serta warna garis langsung di atas bilah. Buka **Atur** untuk skala, putar, dan cermin.",
+    "guideLockTitle": "Kunci saat menggambar",
+    "guideLock": "Ketuk **Kunci** agar gambar tidak bergeser saat menggambar. Tahan **Tahan untuk intip kertas** untuk mengecek goresan, atau ketuk buka kunci.",
+    "guidePrivacy": "Semua diproses **100% lokal** tanpa unggahan.",
+    "errorBanner": "Terjadi kesalahan. Anda dapat mengatur ulang.",
+    "errorReset": "Atur ulang",
+    "camFront": "Depan",
+    "camRear": "Belakang",
+    "peek": "Tahan untuk intip kertas",
+    "resetAllConfirm": "Ketuk lagi untuk konfirmasi"
+  },
+  "vi": {
+    "name": "Tiếng Việt",
+    "appTitle": "Gương Vẽ Quang Học",
+    "pastTitle": "Lịch sử phiên bản",
+    "pastCurrent": "Phiên bản hiện tại",
+    "pastHint": "Mở phiên bản cố định trong thẻ mới với cài đặt riêng hoặc tải tệp HTML. Phiên bản hiện tại không thay đổi.",
+    "openPast": "Mở",
+    "savePast": "Tải xuống",
+    "pastAll": "Hiện tất cả phiên bản",
+    "pastLoading": "Đang tải…",
+    "pastEmpty": "Chưa có phiên bản cũ.",
+    "pastUnavailable": "Kiểm tra kết nối rồi mở lại lịch sử phiên bản.",
+    "language": "Ngôn ngữ",
+    "auto": "Tự động",
+    "help": "Hướng dẫn",
+    "close": "Đóng",
+    "installApple": "Trong Safari, chạm Chia sẻ → Thêm vào MH chính → Thêm.",
+    "installAndroid": "Trong Chrome, mở trình đơn ⋮, chọn Cài đặt hoặc Thêm vào màn hình chính rồi làm theo hướng dẫn.",
+    "download": "Tải tệp HTML dùng ngoại tuyến",
+    "browserUpdates": "Trình duyệt kiểm tra cập nhật mỗi khi mở.",
+    "updates": "Để cập nhật ứng dụng đã cài, chọn “Kiểm tra và cài đặt bản cập nhật”. Phiên bản mới có hiệu lực vào lần mở tiếp theo.",
+    "downloadHelp": "Lưu phiên bản hiện tại dưới dạng HTML ngoại tuyến. Việc tải xuống không cập nhật ứng dụng đã cài. Hãy tải lại tệp sau khi cập nhật.",
+    "fixedVersion": "Tệp HTML không tự cập nhật ngay cả khi có mạng. Hãy tải lại để dùng phiên bản mới hơn.",
+    "author": "TaiOne nghe gần giống Taiwan, tên tiếng Anh của Đài Loan. Nếu bạn thích những công cụ nhỏ này, hy vọng bạn cũng sẽ yêu Đài Loan thêm một chút.",
+    "feedback": "Báo lỗi / góp ý / đề xuất ứng dụng",
+    "otherApps": "Xem thêm ứng dụng của TaiOne ↗",
+    "checkUpdate": "Kiểm tra và cài đặt bản cập nhật",
+    "checking": "Đang kiểm tra…",
+    "latest": "Bạn đang dùng phiên bản mới nhất.",
+    "updated": "Bản cập nhật sẽ có hiệu lực khi mở ứng dụng lần tới.",
+    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại.",
+    "shareApp": "Chia sẻ công cụ",
+    "linkCopied": "Đã sao chép liên kết.",
+    "shareFallback": "Sao chép địa chỉ bên dưới:",
+    "camera": "Máy ảnh",
+    "cameraOff": "Tắt máy ảnh",
+    "cameraActive": "Máy ảnh sau đang bật",
+    "cameraReady": "Xem trước trên giấy · chạm Máy ảnh",
+    "cameraErr": "Không mở được máy ảnh. Bạn vẫn có thể luyện trên nền giấy.",
+    "cameraHttp": "Máy ảnh cần HTTPS. Dùng nền giấy tại đây.",
+    "switchCam": "Đổi máy ảnh",
+    "image": "Hình ảnh",
+    "pickImage": "Chọn ảnh trên máy",
+    "presetsTitle": "Mẫu luyện vẽ",
+    "presetStillLife": "Tĩnh vật (cầu & lập phương)",
+    "presetVase": "Bình hoa cổ điển",
+    "presetArchway": "Cổng vòm phối cảnh",
+    "presetPortrait": "Lưới tỷ lệ khuôn mặt",
+    "presetGrid": "Lưới bố cục",
+    "edge": "Nét vẽ",
+    "edgeOn": "Đang bật tách nét",
+    "edgeOff": "Ảnh gốc",
+    "edgeThreshold": "Ngưỡng tách nét",
+    "inkMode": "Kiểu nét",
+    "inkDark": "Mực đậm",
+    "inkLight": "Phấn sáng",
+    "inkPaper": "Giấy trắng",
+    "adjust": "Chỉnh",
+    "opacity": "Độ mờ",
+    "scale": "Tỷ lệ",
+    "rotate": "Xoay",
+    "flipH": "Lật ngang",
+    "resetView": "Đặt lại vị trí",
+    "lock": "Khóa",
+    "unlock": "Đã khóa · chạm để mở",
+    "lockedToast": "Đã khóa khung vẽ chống chạm nhầm.",
+    "unlockedToast": "Đã mở khóa.",
+    "dropHint": "Thả ảnh để mở cục bộ",
+    "imageErr": "Không đọc được tệp ảnh.",
+    "prefsTitle": "Tùy chọn",
+    "keepAwake": "Giữ màn hình luôn sáng",
+    "guideGrid": "Hiện tâm chữ thập",
+    "paperTone": "Màu giấy nền",
+    "paperLight": "Trắng",
+    "paperWarm": "Ấm",
+    "paperDark": "Than",
+    "resetAll": "Đặt lại tất cả",
+    "resetDone": "Đã đặt lại.",
+    "guideSetupTitle": "Cố định điện thoại",
+    "guideSetup": "Đặt điện thoại lên cốc hoặc giá đỡ hướng xuống giấy. Chạm **Máy ảnh** để soi giấy thật.",
+    "guideImageTitle": "Ảnh mẫu",
+    "guideImage": "Chạm **Hình ảnh** để chọn ảnh hoặc mẫu hình học. Kéo để di chuyển, chụm hai ngón để **phóng to & xoay**.",
+    "guideEdgeTitle": "Tách nét viền",
+    "guideEdge": "Chạm **Nét vẽ** để tách viền và chỉnh **ngưỡng** cùng màu nét ngay phía trên. Mở **Chỉnh** để phóng to, xoay và lật gương.",
+    "guideLockTitle": "Khóa khi vẽ",
+    "guideLock": "Chạm **Khóa** để cố định hình khi vẽ. Giữ **Giữ để xem giấy** để kiểm tra nét bút trên giấy, hoặc chạm để mở khóa.",
+    "guidePrivacy": "Mọi xử lý diễn ra **100% cục bộ**, không tải ảnh lên mạng.",
+    "errorBanner": "Đã xảy ra lỗi. Bạn có thể đặt lại cài đặt.",
+    "errorReset": "Đặt lại",
+    "camFront": "Trước",
+    "camRear": "Sau",
+    "peek": "Giữ để xem giấy",
+    "resetAllConfirm": "Chạm lần nữa để xác nhận"
+  },
+  "th": {
+    "name": "ไทย",
+    "appTitle": "กระจกส่องวาดภาพ",
+    "pastTitle": "ประวัติเวอร์ชัน",
+    "pastCurrent": "เวอร์ชันปัจจุบัน",
+    "pastHint": "เปิดเวอร์ชันเก่าที่ไม่อัปเดตอัตโนมัติในแท็บใหม่โดยแยกการตั้งค่า หรือดาวน์โหลดไฟล์ HTML เวอร์ชันปัจจุบันจะไม่เปลี่ยนแปลง",
+    "openPast": "เปิด",
+    "savePast": "ดาวน์โหลด",
+    "pastAll": "แสดงทุกเวอร์ชัน",
+    "pastLoading": "กำลังโหลด…",
+    "pastEmpty": "ไม่มีเวอร์ชันเก่าให้ใช้",
+    "pastUnavailable": "ตรวจสอบการเชื่อมต่อแล้วเปิดประวัติเวอร์ชันอีกครั้ง",
+    "language": "ภาษา",
+    "auto": "อัตโนมัติ",
+    "help": "วิธีใช้",
+    "close": "ปิด",
+    "installApple": "ใน Safari แตะแชร์ → เพิ่มไปยังหน้าจอโฮม → เพิ่ม",
+    "installAndroid": "ใน Chrome ให้เปิดเมนู ⋮ เลือกติดตั้งหรือเพิ่มลงในหน้าจอหลัก แล้วทำตามคำแนะนำ",
+    "download": "ดาวน์โหลด HTML สำหรับใช้ออฟไลน์",
+    "browserUpdates": "เบราว์เซอร์จะตรวจสอบการอัปเดตทุกครั้งที่เปิด",
+    "updates": "หากต้องการอัปเดตแอปที่ติดตั้ง ให้เลือก “ตรวจสอบและติดตั้งการอัปเดต” เวอร์ชันใหม่จะมีผลเมื่อเปิดครั้งถัดไป",
+    "downloadHelp": "บันทึกเวอร์ชันปัจจุบันเป็นไฟล์ HTML ออฟไลน์ การดาวน์โหลดจะไม่อัปเดตแอปที่ติดตั้ง โปรดดาวน์โหลดไฟล์อีกครั้งหลังอัปเดต",
+    "fixedVersion": "ไฟล์ HTML จะไม่อัปเดตอัตโนมัติแม้จะเชื่อมต่ออินเทอร์เน็ต หากต้องการเวอร์ชันใหม่ ให้ดาวน์โหลดอีกครั้ง",
+    "author": "TaiOne ออกเสียงคล้ายกับคำว่าไต้หวัน ถ้าคุณชอบเครื่องมือเล็ก ๆ เหล่านี้ ก็หวังว่าคุณจะชอบไต้หวันมากขึ้นอีกนิดด้วย",
+    "feedback": "แจ้งปัญหา / ข้อเสนอแนะ / ขอแอปใหม่",
+    "otherApps": "ดูแอปอื่นของ TaiOne ↗",
+    "checkUpdate": "ตรวจสอบและติดตั้งการอัปเดต",
+    "checking": "กำลังตรวจสอบ…",
+    "latest": "คุณใช้เวอร์ชันล่าสุดแล้ว",
+    "updated": "เวอร์ชันใหม่จะมีผลเมื่อเปิดแอปครั้งถัดไป",
+    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+    "shareApp": "แชร์เครื่องมือนี้",
+    "linkCopied": "คัดลอกลิงก์แล้ว",
+    "shareFallback": "คัดลอกที่อยู่ด้านล่าง:",
+    "camera": "กล้อง",
+    "cameraOff": "ปิดกล้อง",
+    "cameraActive": "กำลังใช้กล้องหลัง",
+    "cameraReady": "โหมดกระดาษ · แตะกล้องเพื่อส่องจริง",
+    "cameraErr": "เปิดกล้องไม่ได้ ยังฝึกบนพื้นกระดาษได้",
+    "cameraHttp": "กล้องต้องใช้ HTTPS กรุณาใช้โหมดกระดาษ",
+    "switchCam": "สลับกล้อง",
+    "image": "รูปภาพ",
+    "pickImage": "เลือกรูปจากเครื่อง",
+    "presetsTitle": "แบบฝึกหัดเรขาคณิต",
+    "presetStillLife": "หุ่นนิ่ง (ทรงกลมและลูกบาศก์)",
+    "presetVase": "แจกันและใบไม้",
+    "presetArchway": "ซุ้มประตูเปอร์สเปกทีฟ",
+    "presetPortrait": "เส้นสัดส่วนใบหน้า",
+    "presetGrid": "ตารางองค์ประกอบ",
+    "edge": "ลายเส้น",
+    "edgeOn": "เปิดโหมดลายเส้นแล้ว",
+    "edgeOff": "รูปต้นฉบับ",
+    "edgeThreshold": "ความเข้มเส้น",
+    "inkMode": "สไตล์เส้น",
+    "inkDark": "หมึกเข้ม",
+    "inkLight": "ชอล์กสว่าง",
+    "inkPaper": "กระดาษขาว",
+    "adjust": "ปรับค่า",
+    "opacity": "ความโปร่งใส",
+    "scale": "ขนาด",
+    "rotate": "หมุน",
+    "flipH": "พลิกซ้ายขวา",
+    "resetView": "รีเซ็ตตำแหน่ง",
+    "lock": "ล็อก",
+    "unlock": "ล็อกอยู่ · แตะเพื่อปลดล็อก",
+    "lockedToast": "ล็อกผืนภาพกันเผลอเลื่อนแล้ว",
+    "unlockedToast": "ปลดล็อกแล้ว",
+    "dropHint": "วางรูปภาพเพื่อเปิดในเครื่อง",
+    "imageErr": "ไม่สามารถเปิดไฟล์รูปภาพได้",
+    "prefsTitle": "การตั้งค่า",
+    "keepAwake": "เปิดหน้าจอค้างไว้",
+    "guideGrid": "แสดงกากบาทกลาง",
+    "paperTone": "สีกระดาษพื้นหลัง",
+    "paperLight": "ขาว",
+    "paperWarm": "นวล",
+    "paperDark": "เทาเข้ม",
+    "resetAll": "รีเซ็ตทั้งหมด",
+    "resetDone": "รีเซ็ตแล้ว",
+    "guideSetupTitle": "ตั้งกล้อง",
+    "guideSetup": "วางมือถือบนแก้วหรือขาตั้งเหนือกระดาษ แตะ **กล้อง** เพื่อดูกระดาษและดินสอจริง",
+    "guideImageTitle": "เลือกรูปต้นแบบ",
+    "guideImage": "แตะ **รูปภาพ** เพื่อเลือกไฟล์หรือแบบฝึกหัด ลากเพื่อเลื่อนและใช้สองนิ้ว **ซูมและหมุน**",
+    "guideEdgeTitle": "ดึงลายเส้น",
+    "guideEdge": "แตะ **ลายเส้น** เพื่อดึงเส้นขอบและปรับ **ความเข้มเส้น** กับสีเส้นได้ทันที ใช้ **ปรับค่า** สำหรับย่อขยาย หมุน และพลิกภาพ",
+    "guideLockTitle": "ล็อกก่อนวาด",
+    "guideLock": "แตะ **ล็อก** เพื่อกันภาพขยับขณะวาด กดค้าง **กดค้างเพื่อดูกระดาษ** เพื่อดูรอยดินสอจริง หรือแตะปลดล็อก",
+    "guidePrivacy": "ทุกอย่างประมวลผล **ในเครื่อง 100%** ไม่มีการอัปโหลด",
+    "errorBanner": "เกิดข้อผิดพลาด สามารถรีเซ็ตการตั้งค่าได้",
+    "errorReset": "รีเซ็ต",
+    "camFront": "กล้องหน้า",
+    "camRear": "กล้องหลัง",
+    "peek": "กดค้างเพื่อดูกระดาษ",
+    "resetAllConfirm": "แตะอีกครั้งเพื่อยืนยัน"
+  }
+};
+
+function matchLanguage(tag) {
+  if (!tag) return;
+  const [base, ...parts] = tag.toLowerCase().replaceAll('_', '-').split('-');
+  if (base === 'zh') {
+    if (parts.includes('hant')) return 'zh-TW';
+    if (parts.includes('hans')) return 'zh-CN';
+    return parts.some(part => ['tw', 'hk', 'mo'].includes(part)) ? 'zh-TW' : 'zh-CN';
+  }
+  if (Object.hasOwn(messages, base)) return base;
+}
+
+function detectLanguage(preferences, language) {
+  const primary = preferences?.[0] || language;
+  return matchLanguage(primary) || 'en';
+}
+
+if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, detectLanguage };
+</script>
+<script>
+'use strict';
+
+// Pure JavaScript Sobel edge extraction with gentle 3x3 box-gaussian denoising
+// and cached gradient magnitudes for responsive threshold adjustment offline.
+(function (root) {
+  function clampByte(v) {
+    return v < 0 ? 0 : v > 255 ? 255 : v | 0;
+  }
+
+  function computeEdgeMap(pixels, width, height) {
+    const count = width * height;
+    const gray = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const o = i * 4;
+      const a = pixels[o + 3] / 255;
+      // Composite transparent regions onto white so alpha silhouettes produce clean edges.
+      const r = pixels[o] * a + 255 * (1 - a);
+      const g = pixels[o + 1] * a + 255 * (1 - a);
+      const b = pixels[o + 2] * a + 255 * (1 - a);
+      gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+
+    // Light 3x3 Gaussian blur [1 2 1; 2 4 2; 1 2 1] / 16 to suppress sensor/paper grain.
+    const smooth = new Float32Array(count);
+    for (let y = 0; y < height; y++) {
+      const y0 = y > 0 ? y - 1 : 0;
+      const y2 = y < height - 1 ? y + 1 : height - 1;
+      for (let x = 0; x < width; x++) {
+        const x0 = x > 0 ? x - 1 : 0;
+        const x2 = x < width - 1 ? x + 1 : width - 1;
+        smooth[y * width + x] = (
+          gray[y0 * width + x0] + 2 * gray[y0 * width + x] + gray[y0 * width + x2] +
+          2 * gray[y * width + x0] + 4 * gray[y * width + x] + 2 * gray[y * width + x2] +
+          gray[y2 * width + x0] + 2 * gray[y2 * width + x] + gray[y2 * width + x2]
+        ) * 0.0625;
+      }
+    }
+
+    const raw = new Float32Array(count);
+    let maxGrad = 0;
+    for (let y = 1; y < height - 1; y++) {
+      const row0 = (y - 1) * width;
+      const row1 = y * width;
+      const row2 = (y + 1) * width;
+      for (let x = 1; x < width - 1; x++) {
+        const tl = smooth[row0 + x - 1];
+        const tc = smooth[row0 + x];
+        const tr = smooth[row0 + x + 1];
+        const ml = smooth[row1 + x - 1];
+        const mr = smooth[row1 + x + 1];
+        const bl = smooth[row2 + x - 1];
+        const bc = smooth[row2 + x];
+        const br = smooth[row2 + x + 1];
+
+        const gx = -tl + tr - 2 * ml + 2 * mr - bl + br;
+        const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
+        const mag = Math.hypot(gx, gy);
+        raw[row1 + x] = mag;
+        if (mag > maxGrad) maxGrad = mag;
+      }
+    }
+
+    // Normalize gradient strengths into 0..255 (capped denominator so faint sketches stay crisp).
+    const scale = maxGrad > 32 ? 255 / Math.min(maxGrad, 680) : 255 / 120;
+    const grad = new Uint8Array(count);
+    for (let i = 0; i < count; i++) {
+      const v = Math.round(raw[i] * scale);
+      grad[i] = v > 255 ? 255 : v;
+    }
+
+    return { width, height, grad, maxGrad };
+  }
+
+  function renderEdgePixels(edgeMap, threshold, inkMode, outBuffer) {
+    const { width, height, grad } = edgeMap;
+    const count = width * height;
+    const out = outBuffer || new Uint8ClampedArray(count * 4);
+    const t = Math.max(4, Math.min(220, Number(threshold) || 48));
+    const feather = Math.max(10, t * 0.45);
+    const low = Math.max(0, t - feather * 0.55);
+    const high = t + feather * 0.85;
+    const invSpan = 1 / Math.max(1, high - low);
+
+    const isLight = inkMode === 'light';
+    const isPaper = inkMode === 'paper';
+    const inkR = isLight ? 255 : 22;
+    const inkG = isLight ? 251 : 24;
+    const inkB = isLight ? 240 : 21;
+
+    for (let i = 0; i < count; i++) {
+      const g = grad[i];
+      let strength = 0;
+      if (g > low) {
+        if (g >= high) strength = 1;
+        else {
+          const u = (g - low) * invSpan;
+          strength = u * u * (3 - 2 * u); // smoothstep anti-aliased stroke
+        }
+      }
+      const o = i * 4;
+      if (isPaper) {
+        const bgR = 247, bgG = 244, bgB = 236;
+        out[o] = clampByte(bgR + (inkR - bgR) * strength);
+        out[o + 1] = clampByte(bgG + (inkG - bgG) * strength);
+        out[o + 2] = clampByte(bgB + (inkB - bgB) * strength);
+        out[o + 3] = 255;
+      } else {
+        out[o] = inkR;
+        out[o + 1] = inkG;
+        out[o + 2] = inkB;
+        out[o + 3] = clampByte(Math.round(strength * 255));
+      }
+    }
+    return out;
+  }
+
+  const api = { computeEdgeMap, renderEdgePixels };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.SobelEdge = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>
+'use strict';
+
+// Built-in procedural geometric drawing studies (zero external images, 100% offline).
+const LucidaPresets = (() => {
+  const list = [
+    { id: 'still-life', w: 720, h: 720 },
+    { id: 'vase', w: 680, h: 820 },
+    { id: 'archway', w: 760, h: 720 },
+    { id: 'portrait', w: 680, h: 800 },
+    { id: 'grid', w: 720, h: 720 }
+  ];
+
+  function drawBackdrop(ctx, w, h) {
+    ctx.fillStyle = '#f8f5ee';
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  function renderStillLife(ctx, w, h) {
+    drawBackdrop(ctx, w, h);
+
+    // Table plane
+    const horizon = h * 0.62;
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+    wallGrad.addColorStop(0, '#ded9ce');
+    wallGrad.addColorStop(1, '#ede9df');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, w, horizon);
+
+    const tableGrad = ctx.createLinearGradient(0, horizon, 0, h);
+    tableGrad.addColorStop(0, '#e9e3d7');
+    tableGrad.addColorStop(1, '#d3cab9');
+    ctx.fillStyle = tableGrad;
+    ctx.fillRect(0, horizon, w, h - horizon);
+
+    ctx.strokeStyle = '#6f695d';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, horizon);
+    ctx.lineTo(w, horizon);
+    ctx.stroke();
+
+    // Cast shadows
+    ctx.fillStyle = 'rgba(42, 39, 34, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(470, 520, 128, 30, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(155, 515);
+    ctx.lineTo(315, 558);
+    ctx.lineTo(410, 518);
+    ctx.lineTo(255, 480);
+    ctx.closePath();
+    ctx.fill();
+
+    // Perspective cylinder (left back)
+    const cx = 195, cyTop = 205, cyBot = 468, rx = 62, ry = 20;
+    const cylGrad = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);
+    cylGrad.addColorStop(0, '#6a655c');
+    cylGrad.addColorStop(0.28, '#f0ece2');
+    cylGrad.addColorStop(0.55, '#c9c2b4');
+    cylGrad.addColorStop(1, '#4c4841');
+    ctx.fillStyle = cylGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx, cyTop);
+    ctx.lineTo(cx - rx, cyBot);
+    ctx.ellipse(cx, cyBot, rx, ry, 0, Math.PI, 0, true);
+    ctx.lineTo(cx + rx, cyTop);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#e6e0d4';
+    ctx.beginPath();
+    ctx.ellipse(cx, cyTop, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3d3932';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Cube (center-left front)
+    ctx.fillStyle = '#e8e2d6'; // top face
+    ctx.beginPath();
+    ctx.moveTo(270, 360);
+    ctx.lineTo(356, 336);
+    ctx.lineTo(415, 376);
+    ctx.lineTo(324, 405);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#39352e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#b9b2a4'; // left face
+    ctx.beginPath();
+    ctx.moveTo(270, 360);
+    ctx.lineTo(324, 405);
+    ctx.lineTo(324, 540);
+    ctx.lineTo(270, 492);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#5c574e'; // right shadow face
+    ctx.beginPath();
+    ctx.moveTo(324, 405);
+    ctx.lineTo(415, 376);
+    ctx.lineTo(415, 505);
+    ctx.lineTo(324, 540);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sphere (right front)
+    const sx = 468, sy = 425, sr = 98;
+    const sphereGrad = ctx.createRadialGradient(sx - 34, sy - 38, 12, sx, sy, sr);
+    sphereGrad.addColorStop(0, '#fcfaf4');
+    sphereGrad.addColorStop(0.42, '#d5cec0');
+    sphereGrad.addColorStop(0.76, '#625c53');
+    sphereGrad.addColorStop(0.92, '#413d36');
+    sphereGrad.addColorStop(1, '#7a7368'); // subtle reflected light
+    ctx.fillStyle = sphereGrad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38342d';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function renderVase(ctx, w, h) {
+    drawBackdrop(ctx, w, h);
+
+    // Table edge
+    ctx.fillStyle = '#e5dfd3';
+    ctx.fillRect(0, h * 0.78, w, h * 0.22);
+    ctx.strokeStyle = '#5c574d';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.78);
+    ctx.lineTo(w, h * 0.78);
+    ctx.stroke();
+
+    // Shadow
+    ctx.fillStyle = 'rgba(40, 38, 33, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.54, h * 0.80, 120, 22, 0.03, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Botanical stems & eucalyptus leaves
+    ctx.strokeStyle = '#3e4d3e';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    const stems = [
+      [w * 0.5, 340, w * 0.34, 150, w * 0.26, 80],
+      [w * 0.5, 340, w * 0.52, 175, w * 0.56, 65],
+      [w * 0.5, 340, w * 0.68, 200, w * 0.77, 130]
+    ];
+    for (const [x0, y0, cx, cy, x1, y1] of stems) {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.stroke();
+    }
+
+    const leaves = [
+      [255, 210, -0.7, 36, 17], [295, 165, -0.1, 32, 16], [202, 130, -0.9, 34, 16],
+      [212, 85, -0.2, 28, 13], [358, 220, 0.6, 36, 17], [344, 155, -0.6, 34, 16],
+      [382, 108, 0.5, 30, 14], [435, 250, 0.7, 38, 18], [488, 195, -0.2, 34, 16],
+      [518, 150, 0.6, 30, 14], [420, 180, -0.5, 28, 14]
+    ];
+    for (const [lx, ly, ang, rx, ry] of leaves) {
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#6f7e6c';
+      ctx.strokeStyle = '#2c352b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Center symmetry construction line
+    ctx.save();
+    ctx.setLineDash([7, 7]);
+    ctx.strokeStyle = 'rgba(130, 120, 100, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 300);
+    ctx.lineTo(w / 2, 680);
+    ctx.stroke();
+    ctx.restore();
+
+    // Classical amphora handles
+    ctx.strokeStyle = '#38342e';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(w / 2 + dir * 48, 365);
+      ctx.bezierCurveTo(
+        w / 2 + dir * 135, 340,
+        w / 2 + dir * 145, 470,
+        w / 2 + dir * 92, 500
+      );
+      ctx.stroke();
+      ctx.strokeStyle = '#d3cbbd';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = '#38342e';
+      ctx.lineWidth = 14;
+    }
+
+    // Vase body
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 58, 326);
+    ctx.bezierCurveTo(w / 2 - 42, 365, w / 2 - 46, 405, w / 2 - 110, 468);
+    ctx.bezierCurveTo(w / 2 - 150, 515, w / 2 - 102, 610, w / 2 - 64, 652);
+    ctx.lineTo(w / 2 + 64, 652);
+    ctx.bezierCurveTo(w / 2 + 102, 610, w / 2 + 150, 515, w / 2 + 110, 468);
+    ctx.bezierCurveTo(w / 2 + 46, 405, w / 2 + 42, 365, w / 2 + 58, 326);
+    ctx.closePath();
+
+    const vaseGrad = ctx.createLinearGradient(w / 2 - 135, 0, w / 2 + 135, 0);
+    vaseGrad.addColorStop(0, '#5a544b');
+    vaseGrad.addColorStop(0.28, '#f1ece2');
+    vaseGrad.addColorStop(0.62, '#c8bfb0');
+    vaseGrad.addColorStop(1, '#3e3a33');
+    ctx.fillStyle = vaseGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#2d2923';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Rim ellipse
+    ctx.fillStyle = '#605a50';
+    ctx.beginPath();
+    ctx.ellipse(w / 2, 326, 58, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Decorative collar bands
+    ctx.strokeStyle = '#47423a';
+    ctx.lineWidth = 2;
+    for (const by of [445, 462, 585]) {
+      const half = by === 585 ? 88 : 98;
+      ctx.beginPath();
+      ctx.ellipse(w / 2, by, half, 12, 0, 0.08, Math.PI - 0.08);
+      ctx.stroke();
+    }
+  }
+
+  function renderArchway(ctx, w, h) {
+    drawBackdrop(ctx, w, h);
+    const vpX = w / 2;
+    const vpY = h * 0.52;
+
+    // Sky background behind arch
+    const sky = ctx.createLinearGradient(0, 0, 0, vpY + 80);
+    sky.addColorStop(0, '#e3e8eb');
+    sky.addColorStop(1, '#f4f0e7');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle perspective rays toward vanishing point
+    ctx.strokeStyle = 'rgba(130, 120, 102, 0.35)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 6; i++) {
+      const bx = (w / 6) * i;
+      ctx.beginPath();
+      ctx.moveTo(vpX, vpY);
+      ctx.lineTo(bx, h);
+      ctx.stroke();
+    }
+
+    // Horizon line
+    ctx.strokeStyle = '#6c665c';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, vpY);
+    ctx.lineTo(w, vpY);
+    ctx.stroke();
+
+    // Floor stone rows
+    ctx.strokeStyle = '#8b8478';
+    for (const fy of [420, 465, 520, 590, 675]) {
+      ctx.beginPath();
+      ctx.moveTo(0, fy);
+      ctx.lineTo(w, fy);
+      ctx.stroke();
+    }
+
+    // Outer stone wall with arched opening cutout using even-odd rule
+    ctx.fillStyle = '#c8c0b2';
+    ctx.strokeStyle = '#2f2c27';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.rect(72, 62, w - 144, h - 122);
+    ctx.moveTo(222, h - 60);
+    ctx.lineTo(222, 300);
+    ctx.arc(vpX, 300, 158, Math.PI, 0, false);
+    ctx.lineTo(w - 222, h - 60);
+    ctx.closePath();
+    ctx.fill('evenodd');
+    ctx.stroke();
+
+    // Inner depth barrel vault (dark stone shading)
+    ctx.fillStyle = '#736c61';
+    ctx.beginPath();
+    ctx.arc(vpX, 300, 158, Math.PI, 0, false);
+    ctx.lineTo(vpX + 112, 315);
+    ctx.arc(vpX, 315, 112, 0, Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner doorway frame
+    ctx.strokeStyle = '#332f29';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(vpX - 112, 540);
+    ctx.lineTo(vpX - 112, 315);
+    ctx.arc(vpX, 315, 112, Math.PI, 0, false);
+    ctx.lineTo(vpX + 112, 540);
+    ctx.stroke();
+
+    // Masonry arch voussoirs (keystones)
+    const count = 13;
+    for (let i = 0; i <= count; i++) {
+      const a = Math.PI + (Math.PI * i) / count;
+      ctx.beginPath();
+      ctx.moveTo(vpX + Math.cos(a) * 158, 300 + Math.sin(a) * 158);
+      ctx.lineTo(vpX + Math.cos(a) * 204, 300 + Math.sin(a) * 204);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(vpX, 300, 204, Math.PI, 0, false);
+    ctx.stroke();
+
+    // Side pilaster vertical grooves
+    for (const px of [125, 175, w - 175, w - 125]) {
+      ctx.beginPath();
+      ctx.moveTo(px, 62);
+      ctx.lineTo(px, h - 60);
+      ctx.stroke();
+    }
+
+    // Steps inside arch
+    for (let s = 0; s < 3; s++) {
+      const y = 518 + s * 22;
+      const hw = 112 + s * 16;
+      ctx.fillStyle = s % 2 === 0 ? '#dbd5c9' : '#bfb8aa';
+      ctx.fillRect(vpX - hw, y, hw * 2, 22);
+      ctx.strokeRect(vpX - hw, y, hw * 2, 22);
+    }
+  }
+
+  function renderPortrait(ctx, w, h) {
+    drawBackdrop(ctx, w, h);
+    const cx = w / 2;
+    const cy = 315;
+    const r = 175;
+
+    // Loomis outer cranium circle
+    ctx.strokeStyle = '#332f28';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Side plane flattening ellipses (slight three-quarter study)
+    ctx.strokeStyle = '#5c5548';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx - 128, cy + 4, 42, 118, 0.04, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(cx + 128, cy + 4, 42, 118, -0.04, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Jaw and chin construction
+    ctx.strokeStyle = '#2d2a24';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(cx - 160, cy + 72);
+    ctx.lineTo(cx - 128, 520);
+    ctx.quadraticCurveTo(cx - 95, 622, cx, 642);
+    ctx.quadraticCurveTo(cx + 95, 622, cx + 128, 520);
+    ctx.lineTo(cx + 160, cy + 72);
+    ctx.stroke();
+
+    // Neck cylinder
+    ctx.strokeStyle = '#524c41';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 82, 600);
+    ctx.lineTo(cx - 96, 755);
+    ctx.moveTo(cx + 82, 600);
+    ctx.lineTo(cx + 96, 755);
+    ctx.stroke();
+
+    // Proportion horizontal thirds: hairline, brow, nose base, chin
+    ctx.strokeStyle = '#8b6a35';
+    ctx.lineWidth = 1.8;
+    const guides = [
+      [140, 112], // hairline
+      [315, 192], // brow line
+      [482, 146], // nose base
+      [542, 116], // lip line
+      [642, 72]   // chin
+    ];
+    for (const [gy, hw] of guides) {
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, gy);
+      ctx.lineTo(cx + hw, gy);
+      ctx.stroke();
+    }
+
+    // Center vertical plumb line
+    ctx.beginPath();
+    ctx.moveTo(cx, 70);
+    ctx.lineTo(cx, 750);
+    ctx.stroke();
+
+    // Eye socket guideline
+    ctx.strokeStyle = '#474239';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 135, 354);
+    ctx.lineTo(cx + 135, 354);
+    ctx.stroke();
+
+    // Subtle geometric eye & nose wedges
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + dir * 68, 354, 34, 15, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + dir * 68, 354, 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Nose wedge
+    ctx.beginPath();
+    ctx.moveTo(cx - 16, 315);
+    ctx.lineTo(cx - 32, 472);
+    ctx.lineTo(cx, 488);
+    ctx.lineTo(cx + 32, 472);
+    ctx.lineTo(cx + 16, 315);
+    ctx.stroke();
+
+    // Mouth bow
+    ctx.beginPath();
+    ctx.moveTo(cx - 54, 542);
+    ctx.quadraticCurveTo(cx, 532, cx + 54, 542);
+    ctx.quadraticCurveTo(cx, 560, cx - 54, 542);
+    ctx.stroke();
+
+    // Ear placement arcs (between brow and nose base)
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + dir * 168, 400, 20, 74, dir * 0.08, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function renderGrid(ctx, w, h) {
+    drawBackdrop(ctx, w, h);
+    const pad = 48;
+    const gw = w - pad * 2;
+    const gh = h - pad * 2;
+
+    // Fine 12x12 grid
+    ctx.strokeStyle = '#c5bfb1';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i <= 12; i++) {
+      const x = pad + (gw * i) / 12;
+      const y = pad + (gh * i) / 12;
+      ctx.beginPath();
+      ctx.moveTo(x, pad);
+      ctx.lineTo(x, pad + gh);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(pad + gw, y);
+      ctx.stroke();
+    }
+
+    // Rule of thirds bold lines
+    ctx.strokeStyle = '#5c5548';
+    ctx.lineWidth = 2.2;
+    for (const k of [1, 2]) {
+      const x = pad + (gw * k) / 3;
+      const y = pad + (gh * k) / 3;
+      ctx.beginPath();
+      ctx.moveTo(x, pad);
+      ctx.lineTo(x, pad + gh);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(pad + gw, y);
+      ctx.stroke();
+    }
+
+    // Diagonals
+    ctx.strokeStyle = '#8b6a35';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(pad, pad);
+    ctx.lineTo(pad + gw, pad + gh);
+    ctx.moveTo(pad + gw, pad);
+    ctx.lineTo(pad, pad + gh);
+    ctx.stroke();
+
+    // Inscribed golden circle and frame
+    ctx.strokeStyle = '#2d2a24';
+    ctx.lineWidth = 2.8;
+    ctx.strokeRect(pad, pad, gw, gh);
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, Math.min(gw, gh) * 0.34, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Center crosshair
+    ctx.strokeStyle = '#8b6a35';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 28, h / 2);
+    ctx.lineTo(w / 2 + 28, h / 2);
+    ctx.moveTo(w / 2, h / 2 - 28);
+    ctx.lineTo(w / 2, h / 2 + 28);
+    ctx.stroke();
+  }
+
+  function renderPreset(id) {
+    const meta = list.find(item => item.id === id) || list[0];
+    const canvas = document.createElement('canvas');
+    canvas.width = meta.w;
+    canvas.height = meta.h;
+    const ctx = canvas.getContext('2d');
+    if (meta.id === 'vase') renderVase(ctx, meta.w, meta.h);
+    else if (meta.id === 'archway') renderArchway(ctx, meta.w, meta.h);
+    else if (meta.id === 'portrait') renderPortrait(ctx, meta.w, meta.h);
+    else if (meta.id === 'grid') renderGrid(ctx, meta.w, meta.h);
+    else renderStillLife(ctx, meta.w, meta.h);
+    return canvas;
+  }
+
+  return { list, renderPreset };
+})();
+</script>
+<script>
+'use strict';
+
+(() => {
+  const el = id => document.getElementById(id);
+  const langKey = 'camera-lucida.language';
+  const prefsKey = 'camera-lucida.prefs';
+  const SHARE_URL = 'https://peterkuo.github.io/camera-lucida/';
+  const MAX_IMAGE_DIM = 1400;
+  const MAX_EDGE_DIM = 720;
+  const SCHEMA_VERSION = 1;
+
+  const DEFAULT_PREFS = {
+    schemaVersion: SCHEMA_VERSION,
+    preset: 'still-life',
+    opacity: 60,
+    scale: 100,
+    rotate: 0,
+    offsetX: 0,
+    offsetY: 0,
+    flipH: false,
+    edgeOn: false,
+    threshold: 48,
+    inkMode: 'dark',
+    keepAwake: true,
+    guideGrid: true,
+    paperTone: 'warm',
+    facingMode: 'environment'
+  };
+
+  function safeGet(key) {
+    try { return localStorage.getItem('archive:camera-lucida:v002:' + key); } catch { return null; }
+  }
+
+  function safeSet(key, val) {
+    try { localStorage.setItem('archive:camera-lucida:v002:' + key, val); } catch {}
+  }
+
+  function safeRemove(key) {
+    try { localStorage.removeItem('archive:camera-lucida:v002:' + key); } catch {}
+  }
+
+  function loadPrefs() {
+    const raw = safeGet(prefsKey);
+    if (!raw) return { ...DEFAULT_PREFS };
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PREFS };
+      const clamp = (v, min, max, fallback) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+      };
+      const validPresets = new Set(LucidaPresets.list.map(p => p.id));
+      const validInk = new Set(['dark', 'light', 'paper']);
+      const validPaper = new Set(['light', 'warm', 'dark']);
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        preset: validPresets.has(parsed.preset) ? parsed.preset : DEFAULT_PREFS.preset,
+        opacity: clamp(parsed.opacity, 0, 100, DEFAULT_PREFS.opacity),
+        scale: clamp(parsed.scale, 25, 300, DEFAULT_PREFS.scale),
+        rotate: clamp(parsed.rotate, -180, 180, DEFAULT_PREFS.rotate),
+        offsetX: clamp(parsed.offsetX, -4000, 4000, 0),
+        offsetY: clamp(parsed.offsetY, -4000, 4000, 0),
+        flipH: Boolean(parsed.flipH),
+        edgeOn: Boolean(parsed.edgeOn),
+        threshold: clamp(parsed.threshold, 10, 180, DEFAULT_PREFS.threshold),
+        inkMode: validInk.has(parsed.inkMode) ? parsed.inkMode : DEFAULT_PREFS.inkMode,
+        keepAwake: parsed.keepAwake !== false,
+        guideGrid: parsed.guideGrid !== false,
+        paperTone: validPaper.has(parsed.paperTone) ? parsed.paperTone : DEFAULT_PREFS.paperTone,
+        facingMode: parsed.facingMode === 'user' ? 'user' : 'environment'
+      };
+    } catch {
+      return { ...DEFAULT_PREFS };
+    }
+  }
+
+  function savePrefs() {
+    prefs.offsetX = Math.round(offsetX);
+    prefs.offsetY = Math.round(offsetY);
+    safeSet(prefsKey, JSON.stringify(prefs));
+  }
+
+  let choice = matchLanguage(new URLSearchParams(location.search).get('lang'));
+  if (!choice) choice = matchLanguage(safeGet(langKey));
+  let prefs = loadPrefs();
+  let locked = false;
+  let peeking = false;
+  let offsetX = prefs.offsetX;
+  let offsetY = prefs.offsetY;
+  let resetConfirmTimer = null;
+  let resetConfirmPending = false;
+  let cameraStream = null;
+  let cameraActive = false;
+  let cameraMessageKey = 'cameraReady';
+  let wakeLock = null;
+  let toastTimer = null;
+  let renderPending = false;
+  let customPhotoLoaded = false;
+
+  // Source image & cached Sobel canvases
+  let sourceCanvas = null;
+  let edgeSourceCanvas = null;
+  let edgeCanvas = null;
+  let edgeMapCache = null;
+  let edgePixelBuffer = null;
+
+  const language = el('language');
+  const dialog = el('helpDialog');
+  const viewport = el('viewport');
+  const stage = el('stage');
+  const stageCtx = stage.getContext('2d');
+  const video = el('cameraFeed');
+
+  // Expose guard for site.js update handler
+  window.lucidaCanApplyUpdate = () => !cameraActive && !locked && !customPhotoLoaded;
+
+  function activeLang() {
+    return choice || detectLanguage(navigator.languages, navigator.language);
+  }
+
+  function tr(key) {
+    const code = activeLang();
+    return (messages[code] && messages[code][key]) || messages.en[key] || key;
+  }
+
+  function showToast(text) {
+    const node = el('toast');
+    node.textContent = text;
+    node.hidden = false;
+    if (typeof node.showPopover === 'function') {
+      try {
+        if (node.matches(':popover-open')) node.hidePopover();
+        node.showPopover();
+      } catch {}
+    }
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (typeof node.hidePopover === 'function') {
+        try {
+          if (node.matches(':popover-open')) node.hidePopover();
+        } catch {}
+      }
+      node.hidden = true;
+    }, 1800);
+  }
+
+  // Safely render **bold** spans without innerHTML string concatenation
+  function fillRichText(node, text) {
+    const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+    node.replaceChildren();
+    for (const part of parts) {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        const strong = document.createElement('strong');
+        strong.textContent = part.slice(2, -2);
+        node.append(strong);
+      } else if (part) {
+        node.append(part);
+      }
+    }
+  }
+
+  function updateStatusPill() {
+    el('statusBadge').textContent = tr(cameraActive ? 'cameraActive' : cameraMessageKey);
+  }
+
+  function translate() {
+    const code = activeLang();
+    const t = messages[code] || messages.en;
+    document.documentElement.lang = code;
+    document.documentElement.dir = code === 'ar' ? 'rtl' : 'ltr';
+    document.title = t.appTitle;
+    language.options[0].textContent = t.auto;
+    language.value = choice || 'auto';
+    el('version').textContent = (typeof RELEASE === 'string' ? RELEASE : 'v001') + ' · Beta';
+
+    for (const id of ['language', 'help', 'close']) {
+      el(id).setAttribute('aria-label', t[id] || messages.en[id]);
+    }
+    for (const node of document.querySelectorAll('[data-text]')) {
+      const k = node.dataset.text;
+      if (t[k] || messages.en[k]) node.textContent = t[k] || messages.en[k];
+    }
+    for (const node of document.querySelectorAll('[data-rich]')) {
+      const k = node.dataset.rich;
+      fillRichText(node, t[k] || messages.en[k]);
+    }
+
+    const fb = el('feedback');
+    if (fb) {
+      const ver = typeof RELEASE === 'string' ? RELEASE : 'v001';
+      const params = new URLSearchParams({ app: 'camera-lucida', v: ver, lang: code });
+      fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
+    }
+
+    el('cameraBtn').querySelector('span').textContent = tr(cameraActive ? 'cameraOff' : 'camera');
+    if (resetConfirmPending) clearResetConfirm();
+    updateStatusPill();
+    updatePresetLabels();
+  }
+
+  // Language menu init
+  language.add(new Option('', 'auto'));
+  for (const [code, text] of Object.entries(messages)) {
+    language.add(new Option(text.name, code));
+  }
+  language.onchange = () => {
+    choice = matchLanguage(language.value);
+    if (choice) safeSet(langKey, choice);
+    else safeRemove(langKey);
+    if (location.protocol !== 'file:') {
+      const url = new URL(location.href);
+      url.searchParams.delete('lang');
+      history.replaceState(null, '', url);
+    }
+    translate();
+  };
+  window.addEventListener('languagechange', () => {
+    if (!choice) translate();
+  });
+
+  // Preset label map
+  const PRESET_LABELS = {
+    'still-life': 'presetStillLife',
+    'vase': 'presetVase',
+    'archway': 'presetArchway',
+    'portrait': 'presetPortrait',
+    'grid': 'presetGrid'
+  };
+
+  function buildPresetCards() {
+    const grid = el('presetGrid');
+    grid.replaceChildren();
+    for (const item of LucidaPresets.list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'preset-card';
+      btn.dataset.preset = item.id;
+      const thumb = LucidaPresets.renderPreset(item.id);
+      thumb.className = 'preset-thumb';
+      const label = document.createElement('span');
+      label.textContent = tr(PRESET_LABELS[item.id]);
+      btn.append(thumb, label);
+      btn.onclick = () => {
+        customPhotoLoaded = false;
+        prefs.preset = item.id;
+        savePrefs();
+        loadSourceCanvas(LucidaPresets.renderPreset(item.id), true);
+        el('imageSheet').hidden = true;
+        el('imageBtn').setAttribute('aria-expanded', 'false');
+        syncControls();
+      };
+      grid.append(btn);
+    }
+  }
+
+  function updatePresetLabels() {
+    for (const btn of document.querySelectorAll('.preset-card')) {
+      const id = btn.dataset.preset;
+      const label = btn.querySelector('span');
+      if (label && PRESET_LABELS[id]) label.textContent = tr(PRESET_LABELS[id]);
+      btn.classList.toggle('is-active', !customPhotoLoaded && prefs.preset === id);
+    }
+  }
+
+  // Edge processing pipeline
+  function rebuildEdgeMap() {
+    if (!sourceCanvas) {
+      edgeMapCache = null;
+      edgeCanvas = null;
+      return;
+    }
+    const sw = sourceCanvas.width;
+    const sh = sourceCanvas.height;
+    const ratio = Math.min(1, MAX_EDGE_DIM / Math.max(sw, sh));
+    const ew = Math.max(2, Math.round(sw * ratio));
+    const eh = Math.max(2, Math.round(sh * ratio));
+    if (!edgeSourceCanvas) edgeSourceCanvas = document.createElement('canvas');
+    edgeSourceCanvas.width = ew;
+    edgeSourceCanvas.height = eh;
+    const ectx = edgeSourceCanvas.getContext('2d', { willReadFrequently: true });
+    ectx.drawImage(sourceCanvas, 0, 0, ew, eh);
+    const data = ectx.getImageData(0, 0, ew, eh);
+    edgeMapCache = SobelEdge.computeEdgeMap(data.data, ew, eh);
+    edgePixelBuffer = new Uint8ClampedArray(ew * eh * 4);
+    if (!edgeCanvas) edgeCanvas = document.createElement('canvas');
+    edgeCanvas.width = ew;
+    edgeCanvas.height = eh;
+    paintEdgeCanvas();
+  }
+
+  function paintEdgeCanvas() {
+    if (!edgeMapCache || !edgeCanvas) return;
+    const ctx = edgeCanvas.getContext('2d');
+    const out = SobelEdge.renderEdgePixels(edgeMapCache, prefs.threshold, prefs.inkMode, edgePixelBuffer);
+    const imgData = new ImageData(out, edgeMapCache.width, edgeMapCache.height);
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  function loadSourceCanvas(canvas, resetTransform) {
+    sourceCanvas = canvas;
+    edgeMapCache = null;
+    if (resetTransform) {
+      offsetX = 0;
+      offsetY = 0;
+      prefs.scale = 100;
+      prefs.rotate = 0;
+      prefs.flipH = false;
+      savePrefs();
+    }
+    if (prefs.edgeOn) rebuildEdgeMap();
+    updatePresetLabels();
+    scheduleRender();
+  }
+
+  function loadImageFile(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast(tr('imageErr'));
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const ratio = Math.min(1, MAX_IMAGE_DIM / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round((img.naturalWidth || 1) * ratio));
+        const h = Math.max(1, Math.round((img.naturalHeight || 1) * ratio));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        customPhotoLoaded = true;
+        loadSourceCanvas(c, true);
+        el('imageSheet').hidden = true;
+        el('imageBtn').setAttribute('aria-expanded', 'false');
+        syncControls();
+      } catch {
+        showToast(tr('imageErr'));
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast(tr('imageErr'));
+    };
+    img.setAttribute('src', url);
+  }
+
+  // Rendering the optical tracing stage
+  function drawPaperBackdrop(ctx, w, h) {
+    if (prefs.paperTone === 'dark') {
+      ctx.fillStyle = '#20221f';
+      ctx.fillRect(0, 0, w, h);
+    } else if (prefs.paperTone === 'light') {
+      ctx.fillStyle = '#f8f8f5';
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = '#efe9dc';
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Subtle matte grid dots to give spatial scale on paper preview
+    const step = 36;
+    ctx.fillStyle = prefs.paperTone === 'dark' ? 'rgba(242,239,232,0.08)' : 'rgba(56,52,44,0.1)';
+    for (let y = (h % step) * 0.5; y < h; y += step) {
+      for (let x = (w % step) * 0.5; x < w; x += step) {
+        ctx.fillRect(Math.round(x), Math.round(y), 1.5, 1.5);
+      }
+    }
+  }
+
+  function render() {
+    renderPending = false;
+    const rect = viewport.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (stage.width !== Math.round(w * dpr) || stage.height !== Math.round(h * dpr)) {
+      stage.width = Math.round(w * dpr);
+      stage.height = Math.round(h * dpr);
+    }
+    stageCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    stageCtx.clearRect(0, 0, w, h);
+
+    if (!cameraActive) drawPaperBackdrop(stageCtx, w, h);
+
+    // Fixed optical stage reference frame so locking/unlocking never shifts or rescales the trace
+    const safeTop = 74;
+    const safeBot = 148;
+    const availW = Math.max(100, w - 32);
+    const availH = Math.max(100, h - safeTop - safeBot);
+    const baseCenterX = w * 0.5;
+    const baseCenterY = safeTop + availH * 0.5;
+
+    const drawTarget = prefs.edgeOn && edgeCanvas ? edgeCanvas : sourceCanvas;
+    if (drawTarget && !peeking && prefs.opacity > 0) {
+      const baseScale = Math.min(availW / drawTarget.width, availH / drawTarget.height);
+      const drawW = drawTarget.width * baseScale;
+      const drawH = drawTarget.height * baseScale;
+      const centerX = baseCenterX + offsetX;
+      const centerY = baseCenterY + offsetY;
+
+      stageCtx.save();
+      stageCtx.globalAlpha = prefs.opacity / 100;
+      stageCtx.translate(centerX, centerY);
+      stageCtx.rotate((prefs.rotate * Math.PI) / 180);
+      const s = prefs.scale / 100;
+      stageCtx.scale(prefs.flipH ? -s : s, s);
+      stageCtx.drawImage(drawTarget, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+      stageCtx.restore();
+    }
+
+    if (prefs.guideGrid) {
+      const cx = baseCenterX;
+      const cy = baseCenterY;
+      stageCtx.save();
+      stageCtx.strokeStyle = !cameraActive && prefs.paperTone !== 'dark'
+        ? 'rgba(120, 92, 48, 0.35)'
+        : 'rgba(200, 155, 82, 0.45)';
+      stageCtx.lineWidth = 1;
+      stageCtx.beginPath();
+      stageCtx.moveTo(cx - 18, cy);
+      stageCtx.lineTo(cx + 18, cy);
+      stageCtx.moveTo(cx, cy - 18);
+      stageCtx.lineTo(cx, cy + 18);
+      stageCtx.stroke();
+      stageCtx.restore();
+    }
+  }
+
+  function scheduleRender() {
+    if (!renderPending) {
+      renderPending = true;
+      requestAnimationFrame(render);
+    }
+  }
+
+  // Camera control (graceful fallback on HTTP / denied / missing camera)
+  function stopCamera() {
+    if (cameraStream) {
+      for (const track of cameraStream.getTracks()) track.stop();
+      cameraStream = null;
+    }
+    video.srcObject = null;
+    video.hidden = true;
+    cameraActive = false;
+    cameraMessageKey = 'cameraReady';
+    el('cameraBtn').classList.remove('is-active');
+    el('cameraBtn').classList.add('is-primary-cue');
+    el('cameraBtn').setAttribute('aria-pressed', 'false');
+    el('cameraBtn').querySelector('span').textContent = tr('camera');
+    updateStatusPill();
+    scheduleRender();
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      cameraMessageKey = location.protocol === 'https:' ? 'cameraErr' : 'cameraHttp';
+      updateStatusPill();
+      showToast(tr(cameraMessageKey));
+      return;
+    }
+    stopCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: prefs.facingMode },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
+      });
+      cameraStream = stream;
+      video.srcObject = stream;
+      video.hidden = false;
+      await video.play().catch(() => {});
+      cameraActive = true;
+      el('cameraBtn').classList.add('is-active');
+      el('cameraBtn').classList.remove('is-primary-cue');
+      el('cameraBtn').setAttribute('aria-pressed', 'true');
+      el('cameraBtn').querySelector('span').textContent = tr('cameraOff');
+      updateStatusPill();
+      scheduleRender();
+    } catch {
+      cameraActive = false;
+      cameraMessageKey = location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost'
+        ? 'cameraErr' : 'cameraHttp';
+      updateStatusPill();
+      showToast(tr(cameraMessageKey));
+    }
+  }
+
+  // Wake Lock (never uses silent audio)
+  async function syncWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    if (prefs.keepAwake && document.visibilityState === 'visible') {
+      if (!wakeLock) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; }, { once: true });
+        } catch {}
+      }
+    } else if (wakeLock) {
+      try { await wakeLock.release(); } catch {}
+      wakeLock = null;
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncWakeLock();
+  });
+
+  // Sync UI state from prefs
+  function syncControls() {
+    document.body.dataset.paper = prefs.paperTone;
+    el('opacityRange').value = String(prefs.opacity);
+    el('opacityValue').textContent = prefs.opacity + '%';
+    el('scaleRange').value = String(prefs.scale);
+    el('scaleValue').textContent = prefs.scale + '%';
+    el('rotateRange').value = String(prefs.rotate);
+    el('rotateValue').textContent = prefs.rotate + '°';
+    el('thresholdRange').value = String(prefs.threshold);
+    el('thresholdValue').textContent = String(prefs.threshold);
+    el('cameraBtn').classList.toggle('is-primary-cue', !cameraActive);
+    el('edgeBtn').setAttribute('aria-pressed', String(prefs.edgeOn));
+    el('edgeBtn').classList.toggle('is-active', prefs.edgeOn);
+    el('flipBtn').setAttribute('aria-pressed', String(prefs.flipH));
+    el('switchCamBtn').setAttribute('aria-pressed', String(prefs.facingMode === 'user'));
+    el('keepAwakeToggle').checked = prefs.keepAwake;
+    el('guideGridToggle').checked = prefs.guideGrid;
+
+    for (const btn of document.querySelectorAll('[data-ink]')) {
+      const on = btn.dataset.ink === prefs.inkMode;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+    for (const btn of document.querySelectorAll('[data-paper-btn]')) {
+      const on = btn.dataset.paperBtn === prefs.paperTone;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+    updatePresetLabels();
+  }
+
+  function closeSheets() {
+    el('imageSheet').hidden = true;
+    el('edgeSheet').hidden = true;
+    el('adjustSheet').hidden = true;
+    el('imageBtn').setAttribute('aria-expanded', 'false');
+    el('edgeBtn').setAttribute('aria-expanded', 'false');
+    el('adjustBtn').setAttribute('aria-expanded', 'false');
+  }
+
+  function setLocked(state) {
+    locked = state;
+    if (!locked) {
+      peeking = false;
+      el('peekBtn').setAttribute('aria-pressed', 'false');
+    }
+    el('dock').hidden = locked;
+    el('lockBar').hidden = !locked;
+    el('peekBtn').hidden = !locked;
+    el('unlockBtn').hidden = !locked;
+    el('lockBtn').classList.toggle('is-active', locked);
+    el('lockBtn').setAttribute('aria-pressed', String(locked));
+    viewport.classList.toggle('is-locked', locked);
+    if (locked) closeSheets();
+    showToast(tr(locked ? 'lockedToast' : 'unlockedToast'));
+    scheduleRender();
+  }
+
+  function resetView() {
+    offsetX = 0;
+    offsetY = 0;
+    prefs.scale = 100;
+    prefs.rotate = 0;
+    prefs.flipH = false;
+    savePrefs();
+    syncControls();
+    scheduleRender();
+  }
+
+  function clearResetConfirm() {
+    resetConfirmPending = false;
+    if (resetConfirmTimer) {
+      clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = null;
+    }
+    const btn = el('resetAllBtn');
+    if (btn) {
+      btn.classList.remove('is-danger-confirm');
+      btn.textContent = tr('resetAll');
+    }
+  }
+
+  function resetAll() {
+    clearResetConfirm();
+    prefs = { ...DEFAULT_PREFS };
+    offsetX = 0;
+    offsetY = 0;
+    locked = false;
+    peeking = false;
+    customPhotoLoaded = false;
+    safeRemove(prefsKey);
+    el('dock').hidden = false;
+    el('lockBar').hidden = true;
+    el('peekBtn').hidden = true;
+    el('peekBtn').setAttribute('aria-pressed', 'false');
+    el('unlockBtn').hidden = true;
+    el('lockBtn').classList.remove('is-active');
+    el('lockBtn').setAttribute('aria-pressed', 'false');
+    viewport.classList.remove('is-locked');
+    el('errorBanner').hidden = true;
+    closeSheets();
+    loadSourceCanvas(LucidaPresets.renderPreset(prefs.preset), false);
+    syncControls();
+    syncWakeLock();
+    showToast(tr('resetDone'));
+  }
+
+  // Gesture handling: pan + pinch zoom + two-finger rotate
+  const pointers = new Map();
+  let dragStart = null;
+  let pinchStart = null;
+
+  function pinchGeometry() {
+    const [a, b] = [...pointers.values()];
+    return {
+      dist: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+      cx: (a.x + b.x) * 0.5,
+      cy: (a.y + b.y) * 0.5
+    };
+  }
+
+  viewport.addEventListener('pointerdown', e => {
+    if (locked || e.button > 0) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    viewport.setPointerCapture?.(e.pointerId);
+    if (pointers.size === 1) {
+      dragStart = { x: e.clientX, y: e.clientY, ox: offsetX, oy: offsetY };
+      pinchStart = null;
+      viewport.classList.add('is-dragging');
+    } else if (pointers.size === 2) {
+      const g = pinchGeometry();
+      pinchStart = { dist: g.dist, angle: g.angle, scale: prefs.scale, rotate: prefs.rotate, cx: g.cx, cy: g.cy, ox: offsetX, oy: offsetY };
+      dragStart = null;
+    }
+  });
+
+  viewport.addEventListener('pointermove', e => {
+    if (locked || !pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1 && dragStart) {
+      offsetX = dragStart.ox + (e.clientX - dragStart.x);
+      offsetY = dragStart.oy + (e.clientY - dragStart.y);
+      scheduleRender();
+    } else if (pointers.size === 2 && pinchStart) {
+      const g = pinchGeometry();
+      prefs.scale = Math.round(Math.max(25, Math.min(300, pinchStart.scale * (g.dist / pinchStart.dist))));
+      let deg = pinchStart.rotate + ((g.angle - pinchStart.angle) * 180) / Math.PI;
+      while (deg > 180) deg -= 360;
+      while (deg < -180) deg += 360;
+      prefs.rotate = Math.round(deg);
+      offsetX = pinchStart.ox + (g.cx - pinchStart.cx);
+      offsetY = pinchStart.oy + (g.cy - pinchStart.cy);
+      syncControls();
+      scheduleRender();
+    }
+  });
+
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchStart = null;
+    if (pointers.size === 0) {
+      dragStart = null;
+      viewport.classList.remove('is-dragging');
+      savePrefs();
+    } else if (pointers.size === 1) {
+      const [remain] = [...pointers.values()];
+      dragStart = { x: remain.x, y: remain.y, ox: offsetX, oy: offsetY };
+    }
+  }
+  viewport.addEventListener('pointerup', endPointer);
+  viewport.addEventListener('pointercancel', endPointer);
+
+  viewport.addEventListener('wheel', e => {
+    if (locked) return;
+    e.preventDefault();
+    if (e.shiftKey) {
+      let next = prefs.rotate + Math.sign(e.deltaY) * 2;
+      if (next > 180) next -= 360;
+      if (next < -180) next += 360;
+      prefs.rotate = next;
+    } else {
+      const delta = e.deltaY < 0 ? 5 : -5;
+      prefs.scale = Math.max(25, Math.min(300, prefs.scale + delta));
+    }
+    syncControls();
+    savePrefs();
+    scheduleRender();
+  }, { passive: false });
+
+  // Local drag-and-drop image loading
+  viewport.addEventListener('dragover', e => {
+    e.preventDefault();
+    if (!locked) el('dropOverlay').hidden = false;
+  });
+  viewport.addEventListener('dragleave', () => {
+    el('dropOverlay').hidden = true;
+  });
+  viewport.addEventListener('drop', e => {
+    e.preventDefault();
+    el('dropOverlay').hidden = true;
+    if (locked) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) loadImageFile(file);
+  });
+
+  // Wire toolbar and controls
+  el('cameraBtn').onclick = () => {
+    if (cameraActive) stopCamera();
+    else startCamera();
+  };
+
+  el('imageBtn').onclick = () => {
+    const opening = el('imageSheet').hidden;
+    closeSheets();
+    el('imageSheet').hidden = !opening;
+    el('imageBtn').setAttribute('aria-expanded', String(opening));
+  };
+
+  el('adjustBtn').onclick = () => {
+    const opening = el('adjustSheet').hidden;
+    closeSheets();
+    el('adjustSheet').hidden = !opening;
+    el('adjustBtn').setAttribute('aria-expanded', String(opening));
+  };
+
+  el('edgeBtn').onclick = () => {
+    if (!prefs.edgeOn) {
+      prefs.edgeOn = true;
+      if (!edgeMapCache) rebuildEdgeMap();
+      closeSheets();
+      el('edgeSheet').hidden = false;
+      el('edgeBtn').setAttribute('aria-expanded', 'true');
+      savePrefs();
+      syncControls();
+      showToast(tr('edgeOn'));
+      scheduleRender();
+    } else if (el('edgeSheet').hidden) {
+      closeSheets();
+      el('edgeSheet').hidden = false;
+      el('edgeBtn').setAttribute('aria-expanded', 'true');
+    } else {
+      prefs.edgeOn = false;
+      closeSheets();
+      savePrefs();
+      syncControls();
+      showToast(tr('edgeOff'));
+      scheduleRender();
+    }
+  };
+
+  el('lockBtn').onclick = () => setLocked(!locked);
+  el('unlockBtn').onclick = () => setLocked(false);
+
+  // Hold-to-peek original paper while locked (without unlocking or shifting)
+  function startPeek(e) {
+    if (!locked) return;
+    if (e && e.type === 'pointerdown' && e.button > 0) return;
+    peeking = true;
+    el('peekBtn').setAttribute('aria-pressed', 'true');
+    scheduleRender();
+  }
+
+  function endPeek() {
+    if (!peeking) return;
+    peeking = false;
+    el('peekBtn').setAttribute('aria-pressed', 'false');
+    scheduleRender();
+  }
+
+  el('peekBtn').addEventListener('pointerdown', startPeek);
+  el('peekBtn').addEventListener('pointerup', endPeek);
+  el('peekBtn').addEventListener('pointercancel', endPeek);
+  el('peekBtn').addEventListener('pointerleave', endPeek);
+  el('peekBtn').addEventListener('blur', endPeek);
+  el('peekBtn').addEventListener('keydown', e => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      startPeek();
+    }
+  });
+  el('peekBtn').addEventListener('keyup', e => {
+    if (e.key === ' ' || e.key === 'Enter') endPeek();
+  });
+
+  el('pickImageBtn').onclick = () => el('fileInput').click();
+  el('fileInput').onchange = e => {
+    const file = e.target.files?.[0];
+    if (file) loadImageFile(file);
+    e.target.value = '';
+  };
+
+  el('opacityRange').oninput = e => {
+    prefs.opacity = Number(e.target.value);
+    el('opacityValue').textContent = prefs.opacity + '%';
+    savePrefs();
+    scheduleRender();
+  };
+
+  el('scaleRange').oninput = e => {
+    prefs.scale = Number(e.target.value);
+    el('scaleValue').textContent = prefs.scale + '%';
+    savePrefs();
+    scheduleRender();
+  };
+
+  el('rotateRange').oninput = e => {
+    prefs.rotate = Number(e.target.value);
+    el('rotateValue').textContent = prefs.rotate + '°';
+    savePrefs();
+    scheduleRender();
+  };
+
+  el('thresholdRange').oninput = e => {
+    prefs.threshold = Number(e.target.value);
+    el('thresholdValue').textContent = String(prefs.threshold);
+    if (!prefs.edgeOn) {
+      prefs.edgeOn = true;
+      el('edgeBtn').setAttribute('aria-pressed', 'true');
+      el('edgeBtn').classList.add('is-active');
+    }
+    if (!edgeMapCache) rebuildEdgeMap();
+    else paintEdgeCanvas();
+    savePrefs();
+    scheduleRender();
+  };
+
+  for (const btn of document.querySelectorAll('[data-ink]')) {
+    btn.onclick = () => {
+      prefs.inkMode = btn.dataset.ink;
+      if (!prefs.edgeOn) prefs.edgeOn = true;
+      if (!edgeMapCache) rebuildEdgeMap();
+      else paintEdgeCanvas();
+      savePrefs();
+      syncControls();
+      scheduleRender();
+    };
+  }
+
+  el('flipBtn').onclick = () => {
+    prefs.flipH = !prefs.flipH;
+    savePrefs();
+    syncControls();
+    scheduleRender();
+  };
+
+  el('resetViewBtn').onclick = resetView;
+
+  // Help dialog & preferences
+  el('help').onclick = () => dialog.showModal();
+  el('keepAwakeToggle').onchange = e => {
+    prefs.keepAwake = e.target.checked;
+    savePrefs();
+    syncWakeLock();
+  };
+  el('guideGridToggle').onchange = e => {
+    prefs.guideGrid = e.target.checked;
+    savePrefs();
+    scheduleRender();
+  };
+  for (const btn of document.querySelectorAll('[data-paper-btn]')) {
+    btn.onclick = () => {
+      prefs.paperTone = btn.dataset.paperBtn;
+      savePrefs();
+      syncControls();
+      scheduleRender();
+    };
+  }
+  el('switchCamBtn').onclick = () => {
+    prefs.facingMode = prefs.facingMode === 'environment' ? 'user' : 'environment';
+    savePrefs();
+    el('switchCamBtn').setAttribute('aria-pressed', String(prefs.facingMode === 'user'));
+    if (cameraActive) startCamera();
+    else showToast(tr('switchCam') + ' · ' + tr(prefs.facingMode === 'user' ? 'camFront' : 'camRear'));
+  };
+  el('resetAllBtn').onclick = () => {
+    if (!resetConfirmPending) {
+      resetConfirmPending = true;
+      const btn = el('resetAllBtn');
+      btn.classList.add('is-danger-confirm');
+      btn.textContent = tr('resetAllConfirm');
+      if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = setTimeout(clearResetConfirm, 4000);
+      return;
+    }
+    resetAll();
+    dialog.close();
+  };
+  dialog.addEventListener('close', clearResetConfirm);
+  el('errorResetBtn').onclick = resetAll;
+
+  // R053 share action inside Help dialog header
+  el('shareBtn').onclick = async () => {
+    const shareData = { title: tr('appTitle'), url: SHARE_URL };
+    if (navigator.share) {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(SHARE_URL);
+        showToast(tr('linkCopied'));
+        return;
+      } catch {}
+    }
+    el('shareUrl').textContent = SHARE_URL;
+    el('shareFallback').hidden = false;
+  };
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', e => {
+    if (dialog.open) return;
+    const tag = e.target && e.target.tagName;
+    const isRange = tag === 'INPUT' && e.target.type === 'range';
+    const isTextLike = tag === 'TEXTAREA' || tag === 'SELECT' ||
+      (tag === 'INPUT' && !['range', 'checkbox', 'button'].includes(e.target.type));
+    if (isTextLike) return;
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+      e.preventDefault();
+      dialog.showModal();
+      return;
+    }
+    if (e.key === 'Escape') {
+      closeSheets();
+      return;
+    }
+    if (e.key.toLowerCase() === 'l') {
+      setLocked(!locked);
+      return;
+    }
+    if (locked) return;
+    if (e.key.toLowerCase() === 'e') {
+      el('edgeBtn').click();
+    } else if (e.key.toLowerCase() === 'r') {
+      resetView();
+    } else if (isRange) {
+      return;
+    } else if (e.key === 'ArrowLeft') {
+      offsetX -= e.shiftKey ? 20 : 6;
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === 'ArrowRight') {
+      offsetX += e.shiftKey ? 20 : 6;
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === 'ArrowUp') {
+      offsetY -= e.shiftKey ? 20 : 6;
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === 'ArrowDown') {
+      offsetY += e.shiftKey ? 20 : 6;
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === '+' || e.key === '=') {
+      prefs.scale = Math.min(300, prefs.scale + 5);
+      syncControls();
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === '-') {
+      prefs.scale = Math.max(25, prefs.scale - 5);
+      syncControls();
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === '[') {
+      prefs.rotate = Math.max(-180, prefs.rotate - 2);
+      syncControls();
+      savePrefs();
+      scheduleRender();
+    } else if (e.key === ']') {
+      prefs.rotate = Math.min(180, prefs.rotate + 2);
+      syncControls();
+      savePrefs();
+      scheduleRender();
+    }
+  });
+
+  window.addEventListener('resize', scheduleRender);
+  window.addEventListener('pagehide', stopCamera);
+
+  // Global error escape hatch
+  window.addEventListener('error', () => {
+    el('errorBanner').hidden = false;
+  });
+  window.addEventListener('unhandledrejection', () => {
+    el('errorBanner').hidden = false;
+  });
+
+  // Boot
+  buildPresetCards();
+  translate();
+  loadSourceCanvas(LucidaPresets.renderPreset(prefs.preset), false);
+  syncControls();
+  syncWakeLock();
+})();
+</script>
+<script>
+(function enableDownload() {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const link = document.createElement('a');
+  link.href = location.pathname;
+  link.download = 'camera-lucida-' + RELEASE + '.html';
+  link.dataset.text = 'download';
+  link.textContent = messages[document.documentElement.lang].download;
+  document.querySelector('dialog footer')?.prepend(link);
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || !event.cancelable || event.altKey || event.shiftKey ||
+        event.ctrlKey === event.metaKey || event.key.toLowerCase() !== 's') return;
+    event.preventDefault();
+    if (!event.repeat) link.click();
+  });
+})();
+</script>
+</body>
+</html>
